@@ -39,7 +39,7 @@ const applyCollectionBatch = (career: CareerProfile, events: CollectionEvent[]):
     earnings: event.value,
     items: 'type' in event ? 1 : 0,
     rareItems: 'type' in event && event.rare ? 1 : 0,
-    bestCombo: 'type' in event ? event.combo : 0,
+    bestCombo: event.combo ?? 0,
   }), { earnings: 0, items: 0, rareItems: 0, levels: 0, bestCombo: 0 });
   const discovered = new Set(fresh.discovered);
   events.forEach((event) => {

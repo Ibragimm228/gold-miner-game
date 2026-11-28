@@ -106,6 +106,9 @@ test('жила отмечена на карте, выдерживает два �
   await expect(page.locator('.route-line .boss')).toHaveCount(1);
   await expect(page.locator('.route-line .boss')).toContainText('Пласт 5');
   await launch(page);
+  await page.evaluate(() => {
+    (window as DebugWindow).__AURUM_DEBUG_STATE__!.valuableStreak = 2;
+  });
   for (let hit = 1; hit <= 3; hit++) {
     await page.evaluate(() => {
       const g = (window as DebugWindow).__AURUM_DEBUG_STATE__!;
@@ -134,6 +137,7 @@ test('жила отмечена на карте, выдерживает два �
   await page.evaluate(() => {
     const g = (window as DebugWindow).__AURUM_DEBUG_STATE__!;
     g.moneyEarnedThisLevel = g.levelGoal;
+    g.valuableStreak = 0;
     g.hookState = 'reeling';
     g.attachedItem = { id: 'final', type: 'gold_small', x: 0, y: 0, radius: 8, weight: 1, value: 0, color: '#ffcc65', isCollected: true, isBlownUp: false };
   });
@@ -141,8 +145,8 @@ test('жила отмечена на карте, выдерживает два �
   await expect(page.locator('.perk-card[data-rarity=rare]').first()).toBeVisible();
   const save = await readSave(page);
   expect(save.run.checkpoint?.summary.bossBonus).toBe(bonus);
-  expect(save.career.daily.progress).toMatchObject({ earnings: bossEarnings, items: 1 });
-  expect(save.career.weekly.progress).toMatchObject({ earnings: bossEarnings, items: 1 });
+  expect(save.career.daily.progress).toMatchObject({ earnings: bossEarnings, items: 1, rareItems: 0, bestCombo: 5 });
+  expect(save.career.weekly.progress).toMatchObject({ earnings: bossEarnings, items: 1, rareItems: 0, bestCombo: 5 });
 });
 
 test('газ взрывает только ближнюю добычу, а камни обвала приземляются', async ({ page }) => {

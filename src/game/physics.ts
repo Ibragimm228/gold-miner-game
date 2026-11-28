@@ -167,7 +167,7 @@ export function updatePhysics(g: GameState, upgrades: UpgradeState, events: Phys
         createSparks(g, x, y, '#ffca65', 24);
         const { radius, weight, color } = MINERAL_BY_TYPE.gold_medium;
         g.attachedItem = { id: `boss-chunk-${threat.hits}`, type: 'gold_medium', x, y, radius, weight, color, value: 350, isCollected: true, isBlownUp: false };
-        g.attachedItem.earningsOnly = true;
+        g.attachedItem.excludeFromFinds = true;
         g.minerState = 'reeling_light';
         if (threat.hits >= 3) {
           threat.active = false;
@@ -505,8 +505,8 @@ function collectItem(g: GameState, item: MineItem, upgrades: UpgradeState, event
   const rarity = getRareTier(item);
   const rare = rarity !== null;
   events.setScore(g.moneyEarnedThisLevel);
-  if (item.earningsOnly) {
-    events.onCollection({ value: finalVal });
+  if (item.excludeFromFinds) {
+    events.onCollection({ value: finalVal, combo: g.currentCombo });
   } else {
     g.itemsCollected += 1;
     if (rare) g.rareCollected += 1;
