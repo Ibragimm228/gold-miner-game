@@ -174,7 +174,6 @@ export function updatePhysics(g: GameState, upgrades: UpgradeState, events: Phys
           const bonus = Math.max(1500, Math.round(g.levelGoal * 0.25));
           g.bossBonus = bonus;
           payDirect(g, events, x, y, `ЖИЛА РАСКОЛОТА · +$${bonus}`, bonus);
-          events.onCollection({ value: bonus });
         }
       }
     } else if (target) {
@@ -363,13 +362,13 @@ function triggerTNTExplosion(g: GameState, barrel: MineItem, events: PhysicsEven
   blastArea(g, barrel.x, barrel.y, 125, 12);
   const cash = (g.perks.demolition ?? 0) * 100;
   payDirect(g, events, barrel.x, barrel.y, cash ? `БАБАХ! +$${cash}` : 'БАБАХ!', cash);
-  if (cash) events.onCollection({ type: barrel.type, value: cash, rare: false, combo: g.currentCombo });
 }
 
 function payDirect(g: GameState, events: PhysicsEvents, x: number, y: number, text: string, cash: number) {
   if (cash) {
     g.moneyEarnedThisLevel += cash;
     events.setScore(g.moneyEarnedThisLevel);
+    events.onCollection({ value: cash });
   }
   addEffect(g, {
     id: Math.random().toString(),

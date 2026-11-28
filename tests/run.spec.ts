@@ -175,3 +175,25 @@ test('газ взрывает только ближнюю добычу, а ка�
     return g.items.filter((item) => item.id.startsWith('rockfall-') && item.fallTarget === undefined && !item.isBlownUp).length;
   })).toBe(3);
 });
+
+test('выплата взрывника не считается находкой или комбо', async ({ page }) => {
+  await seedStage(page, 2);
+  await launch(page);
+  await page.evaluate(() => {
+    const g = (window as DebugWindow).__AURUM_DEBUG_STATE__!;
+    g.perks.demolition = 2;
+    g.moneyEarnedThisLevel = g.levelGoal - 200;
+    g.currentCombo = 5;
+    g.items = [{
+      id: 'paid-barrel', type: 'dynamite_barrel', x: g.width / 2, y: g.height / 2,
+      radius: 20, weight: 1, value: 0, color: '#ed875e', isCollected: false, isBlownUp: false, fuseTime: 1,
+    }];
+  });
+  await page.getByRole('button', { name: /Подняться наверх/ }).click();
+  await expect(page.locator('.perk-card')).toHaveCount(3);
+  const { career } = await readSave(page);
+  const progress = { earnings: 200, items: 0, rareItems: 0, bestCombo: 0 };
+  expect(career.daily.progress).toMatchObject(progress);
+  expect(career.weekly.progress).toMatchObject(progress);
+  expect(career.discovered).not.toContain('dynamite_barrel');
+});
