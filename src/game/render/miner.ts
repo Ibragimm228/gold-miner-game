@@ -1,5 +1,41 @@
 import type { GameState } from '../state';
 
+export const WINCH_OFFSET_Y = -11;
+
+export function drawWinch(ctx: CanvasRenderingContext2D, g: GameState) {
+  ctx.save();
+  ctx.translate(g.minerX, g.minerY + WINCH_OFFSET_Y);
+  ctx.fillStyle = '#171d22';
+  ctx.beginPath();
+  ctx.roundRect(-13, -7, 26, 14, 4);
+  ctx.fill();
+  ctx.fillStyle = '#82583b';
+  ctx.fillRect(-9, -5, 18, 10);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(-9, -5, 18, 10);
+  ctx.clip();
+  ctx.strokeStyle = '#bd925e';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  const twist = (g.drumAngle * 7) % 6;
+  for (let x = -20 + twist; x <= 12; x += 6) {
+    ctx.moveTo(x, 6);
+    ctx.lineTo(x + 8, -6);
+  }
+  ctx.stroke();
+  ctx.restore();
+  for (const x of [-10, 10]) {
+    ctx.fillStyle = '#67747a';
+    ctx.beginPath();
+    ctx.ellipse(x, 0, 2.3, 6.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#a8a891';
+    ctx.fillRect(x - 1, -5, 2, 2);
+  }
+  ctx.restore();
+}
+
 export function drawMinerCharacter(ctx: CanvasRenderingContext2D, g: GameState, sprite: HTMLImageElement | null) {
   if (sprite?.complete && sprite.naturalWidth > 0) {
     ctx.save();
@@ -9,7 +45,7 @@ export function drawMinerCharacter(ctx: CanvasRenderingContext2D, g: GameState, 
     ctx.shadowColor = g.tempStrengthPulls > 0 ? '#f4c35b' : 'rgba(0, 0, 0, .65)';
     ctx.shadowBlur = g.tempStrengthPulls > 0 ? 16 : 8;
     ctx.shadowOffsetY = 4;
-    ctx.drawImage(sprite, -39, -13, 78, 117);
+    ctx.drawImage(sprite, -39, 1, 78, 117);
     ctx.restore();
     return;
   }

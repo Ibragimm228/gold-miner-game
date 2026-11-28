@@ -170,6 +170,7 @@ export interface LevelSummary {
   maxCombo: number;
   itemsCollected: number;
   rareCollected: number;
+  earlyExtraction: { seconds: number; bonus: number } | null;
 }
 
 export interface SaveData {

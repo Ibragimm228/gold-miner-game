@@ -19,6 +19,8 @@ export const COMBO_MULTIPLIERS = [1, 1, 1.1, 1.22, 1.36, 1.55] as const;
 
 export const FAILURE_SALVAGE_RATE = 0.65;
 
+export const getEarlyExtractionBonus = (seconds: number, level: number) => seconds * (15 + level * 5);
+
 const FIELD_SUPPLY_BY_DIFFICULTY: Record<Difficulty, number> = {
   easy: 2.45,
   medium: 2.2,

@@ -1,5 +1,6 @@
 import type { MineItem, UpgradeState, VisualEffect } from '../types';
 import type { ContractKind } from '../worldData';
+import type { RareTier } from './rarity';
 
 export interface LevelPlan {
   goal: number;
@@ -31,6 +32,11 @@ export const createGameState = (upgrades: UpgradeState) => ({
   items: [] as MineItem[],
   effects: [] as VisualEffect[],
   screenShake: 0,
+  frame: 0,
+  hitStopFrames: 0,
+  drumAngle: 0,
+  payoutFlash: 0,
+  payoutTier: null as RareTier | null,
 
   moneyEarnedThisLevel: 0,
   maxComboThisLevel: 1,
@@ -66,6 +72,11 @@ export function resetLevel(g: GameState, items: MineItem[]) {
   g.minerState = 'idle';
   g.tempStrengthPulls = 0;
   g.effects = [];
+  g.frame = 0;
+  g.hitStopFrames = 0;
+  g.drumAngle = 0;
+  g.payoutFlash = 0;
+  g.payoutTier = null;
 }
 
 export function resizeWorld(game: GameState, nextWidth: number, nextHeight: number) {

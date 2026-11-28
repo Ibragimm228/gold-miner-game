@@ -1,10 +1,11 @@
 import type { GameState } from '../state';
 import { MINERAL_BY_TYPE } from '../../gameData';
 import type { BackgroundLayer } from './background';
-import { drawHook, drawThrownDynamite } from './hook';
-import { drawMinerCharacter } from './miner';
+import { drawAimGuide, drawHook, drawThrownDynamite } from './hook';
+import { drawMinerCharacter, drawWinch } from './miner';
 import { drawMineItem } from './items';
 import { drawEffects } from './effects';
+import { drawDust, drawItemGlow, drawLanterns, drawPayoutFlash } from './lighting';
 
 interface SceneImages {
   cave: HTMLImageElement | null;
@@ -20,20 +21,20 @@ export function renderScene(
   scale: number,
   metalDetector: boolean,
 ) {
+  ctx.clearRect(0, 0, g.width, g.height);
   ctx.save();
   if (g.screenShake > 0) {
-    const dx = (Math.random() - 0.5) * g.screenShake;
-    const dy = (Math.random() - 0.5) * g.screenShake;
+    const dx = Math.sin(g.frame * 2.4) * g.screenShake * 0.62;
+    const dy = Math.cos(g.frame * 1.7) * g.screenShake * 0.43;
     ctx.translate(dx, dy);
   }
 
-  ctx.clearRect(0, 0, g.width, g.height);
   background.draw(ctx, g.width, g.height, scale, images.cave);
-  drawHook(ctx, g, images.atlas);
-  drawThrownDynamite(ctx, g);
-  drawMinerCharacter(ctx, g, images.miner);
+  drawLanterns(ctx, g);
+  drawDust(ctx, g, false);
+  drawAimGuide(ctx, g);
 
-  g.items.forEach((item) => {
+  g.items.forEach((item, index) => {
     if (item.isCollected || item.isBlownUp) return;
 
     if (metalDetector && MINERAL_BY_TYPE[item.type].category === 'metal') {
@@ -48,9 +49,16 @@ export function renderScene(
       ctx.restore();
     }
 
+    drawItemGlow(ctx, item, item.x, item.y, g.frame, index);
     drawMineItem(ctx, item.x, item.y, item, images.atlas);
   });
 
+  drawHook(ctx, g, images.atlas);
+  drawThrownDynamite(ctx, g);
+  drawMinerCharacter(ctx, g, images.miner);
+  drawWinch(ctx, g);
+  drawDust(ctx, g, true);
+  drawPayoutFlash(ctx, g);
   drawEffects(ctx, g.effects);
   ctx.restore();
 }

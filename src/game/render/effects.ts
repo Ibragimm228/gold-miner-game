@@ -25,7 +25,11 @@ export function drawEffects(ctx: CanvasRenderingContext2D, effects: VisualEffect
 
       ctx.shadowColor = '#000000';
       ctx.shadowBlur = 4;
-      ctx.fillText(eff.text || '', eff.x, eff.y);
+      const age = (1 - eff.life) * eff.maxLife;
+      const pop = age < 5 ? 0.66 + (age / 5) * 0.52 : age < 11 ? 1.18 - ((age - 5) / 6) * 0.18 : 1;
+      ctx.translate(eff.x, eff.y);
+      ctx.scale(pop, pop);
+      ctx.fillText(eff.text || '', 0, 0);
     }
 
     ctx.restore();

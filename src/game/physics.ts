@@ -2,7 +2,9 @@ import type { CollectionEvent, MineItem, UpgradeState } from '../types';
 import { sounds } from '../utils/audio';
 import { MINERAL_BY_TYPE } from '../gameData';
 import { COMBO_MULTIPLIERS, UPGRADE_BALANCE } from '../balance';
-import { createExplosionParticles, createSparks, updateEffects } from './effects';
+import { addEffect, createExplosionParticles, createSparks, updateEffects } from './effects';
+import { getRareTier, RARITY_COLORS } from './rarity';
+import { hookRange, traceHook } from './targeting';
 import type { GameState } from './state';
 
 export interface PhysicsEvents {
@@ -23,8 +25,12 @@ export function launchHook(g: GameState) {
   }
 }
 
+export function hasBlastTarget(g: GameState): boolean {
+  return g.hookState === 'reeling' && g.attachedItem !== null && !g.dynamiteThrown;
+}
+
 export function throwDynamite(g: GameState, dynamiteCount: number, onDecreaseDynamite: () => void) {
-  if (dynamiteCount > 0 && g.hookState === 'reeling' && g.attachedItem && !g.dynamiteThrown) {
+  if (dynamiteCount > 0 && hasBlastTarget(g)) {
     g.dynamiteThrown = true;
     g.dynamiteProgress = 0;
     g.dynamiteTarget = g.attachedItem;
@@ -34,9 +40,12 @@ export function throwDynamite(g: GameState, dynamiteCount: number, onDecreaseDyn
 }
 
 export function updatePhysics(g: GameState, upgrades: UpgradeState, events: PhysicsEvents) {
-
-  if (g.screenShake > 0) {
-    g.screenShake -= 0.5;
+  g.frame++;
+  g.screenShake = Math.max(0, g.screenShake - 0.5);
+  g.payoutFlash = Math.max(0, g.payoutFlash - 1);
+  if (g.hitStopFrames > 0) {
+    g.hitStopFrames--;
+    return;
   }
 
   if (g.minerAnimTimer > 0) {
@@ -47,6 +56,11 @@ export function updatePhysics(g: GameState, upgrades: UpgradeState, events: Phys
 
   if (g.minerState === 'reeling_heavy') {
     g.sweatTimer += 0.05;
+    if (g.frame % 10 === 0) {
+      const side = g.frame % 20 === 0 ? -1 : 1;
+      addEffect(g, { id: `sweat-${g.frame}`, x: g.minerX + side * 15, y: g.minerY - 49, type: 'spark', color: '#9fe6fc', life: 1, maxLife: 18, vx: side * 0.85, vy: 0.72 });
+      addEffect(g, { id: `strain-${g.frame}`, x: g.minerX - side * 15, y: g.minerY + 9, type: 'smoke', color: '#e4aa63', life: 0.65, maxLife: 18, vx: -side * 0.4, vy: -0.27 });
+    }
   }
 
   g.items.forEach((item) => {
@@ -114,63 +128,51 @@ export function updatePhysics(g: GameState, upgrades: UpgradeState, events: Phys
 
   } else if (g.hookState === 'shooting') {
     const launchSpeed = 5.5 * (1 + upgrades.energyDrink * UPGRADE_BALANCE.energyDrink.effectPerLevel);
+    const dx = Math.sin(g.hookAngle);
+    const dy = Math.cos(g.hookAngle);
+    const limit = hookRange(g, dx, dy);
+    const previousLength = g.hookLength;
+    g.hookLength = Math.min(previousLength + launchSpeed, limit);
+    g.hookX = g.minerX + dx * g.hookLength;
+    g.hookY = g.minerY + dy * g.hookLength;
 
-    g.hookLength += launchSpeed;
-    g.hookX = g.minerX + Math.sin(g.hookAngle) * g.hookLength;
-    g.hookY = g.minerY + Math.cos(g.hookAngle) * g.hookLength;
-
-    if (g.hookLength >= g.maxHookLength || g.hookX < 10 || g.hookX > g.width - 10 || g.hookY > g.height - 20) {
+    if (g.hookLength >= limit) {
       g.hookState = 'reeling';
       g.minerState = 'reeling_empty';
     }
 
-    for (let i = 0; i < g.items.length; i++) {
-      const item = g.items[i];
-      if (item.isCollected || item.isBlownUp || item.fuseTime !== undefined) continue;
-
-      const dx = item.x - g.hookX;
-      const dy = item.y - g.hookY;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-
-      if (dist < (item.radius + 12)) {
-        sounds.playClank();
-
-        if (item.type === 'dynamite_barrel') {
-          item.fuseTime = 42;
-          item.pulseTime = 0;
-          sounds.playTick();
-          g.effects.push({
-            id: Math.random().toString(),
-            x: item.x,
-            y: item.y - item.radius - 12,
-            type: 'score',
-            color: '#ffca62',
-            life: 1,
-            maxLife: 40,
-            vx: 0,
-            vy: -0.35,
-            text: 'ФИТИЛЬ!',
-            fontSize: 13,
-          });
-          g.hookState = 'reeling';
-          g.minerState = 'crying';
-          g.minerAnimTimer = 40;
-          break;
-        }
-
+    const item = traceHook(g, dx, dy, previousLength, g.hookLength);
+    if (item) {
+      sounds.playClank();
+      g.hookState = 'reeling';
+      if (item.type === 'dynamite_barrel') {
+        item.fuseTime = 42;
+        item.pulseTime = 0;
+        sounds.playTick();
+        addEffect(g, {
+          id: Math.random().toString(),
+          x: item.x,
+          y: item.y - item.radius - 12,
+          type: 'score',
+          color: '#ffca62',
+          life: 1,
+          maxLife: 40,
+          vx: 0,
+          vy: -0.35,
+          text: 'ФИТИЛЬ!',
+          fontSize: 13,
+        });
+        g.minerState = 'crying';
+        g.minerAnimTimer = 40;
+      } else {
         g.attachedItem = item;
         item.isCollected = true;
-        g.hookState = 'reeling';
-
-        if (item.weight > 4.5) {
-          g.minerState = 'reeling_heavy';
-        } else {
-          g.minerState = 'reeling_light';
-        }
-
-        const sparkColor = item.type.includes('gold') ? '#f59e0b' : (item.type === 'diamond' ? '#22d3ee' : '#78716c');
+        g.minerState = item.weight > 4.5 ? 'reeling_heavy' : 'reeling_light';
+        g.hitStopFrames = 4;
+        g.screenShake = Math.max(g.screenShake, Math.min(7, 2.6 + item.weight * 0.64));
+        const rarity = getRareTier(item);
+        const sparkColor = rarity ? RARITY_COLORS[rarity] : item.type.includes('gold') ? '#f5b45e' : '#af9d89';
         createSparks(g, g.hookX, g.hookY, sparkColor, 12);
-        break;
       }
     }
 
@@ -199,6 +201,7 @@ export function updatePhysics(g: GameState, upgrades: UpgradeState, events: Phys
     }
 
     if (g.dynamiteThrown) reelSpeed = 0;
+    g.drumAngle += reelSpeed * 0.053;
     g.hookLength -= reelSpeed;
 
     if (g.attachedItem && g.attachedItem.weight > 3 && Math.floor(g.hookLength) % 22 === 0) {
@@ -226,7 +229,7 @@ export function updatePhysics(g: GameState, upgrades: UpgradeState, events: Phys
 
     const dynX = g.minerX + (g.hookX - g.minerX) * g.dynamiteProgress;
     const dynY = g.minerY + (g.hookY - g.minerY) * g.dynamiteProgress;
-    g.effects.push({
+    addEffect(g, {
       id: Math.random().toString(),
       x: dynX,
       y: dynY,
@@ -253,7 +256,7 @@ export function updatePhysics(g: GameState, upgrades: UpgradeState, events: Phys
 
       createExplosionParticles(g, g.hookX, g.hookY);
 
-      g.effects.push({
+      addEffect(g, {
         id: Math.random().toString(),
         x: g.hookX,
         y: g.hookY - 15,
@@ -295,7 +298,7 @@ function triggerTNTExplosion(g: GameState, barrel: MineItem) {
     }
   });
 
-  g.effects.push({
+  addEffect(g, {
     id: Math.random().toString(),
     x: barrel.x,
     y: barrel.y - 20,
@@ -393,7 +396,7 @@ function collectItem(g: GameState, item: MineItem, upgrades: UpgradeState, event
     g.valuableStreak = 0;
     g.currentCombo = 1;
     events.setCombo(1);
-    g.effects.push({
+    addEffect(g, {
       id: Math.random().toString(),
       x: g.minerX,
       y: g.minerY - 40,
@@ -411,7 +414,8 @@ function collectItem(g: GameState, item: MineItem, upgrades: UpgradeState, event
   const finalVal = Math.floor(scoreEarned * multiplier);
   g.moneyEarnedThisLevel += finalVal;
   g.itemsCollected += 1;
-  const rare = ['rare', 'epic', 'legendary'].includes(definition.rarity) || (item.type === 'pig' && item.variant === 'gem');
+  const rarity = getRareTier(item);
+  const rare = rarity !== null;
   if (rare) g.rareCollected += 1;
   events.setScore(g.moneyEarnedThisLevel);
   events.onCollection({ type: item.type, value: finalVal, rare, combo: g.currentCombo });
@@ -424,7 +428,7 @@ function collectItem(g: GameState, item: MineItem, upgrades: UpgradeState, event
     textColor = g.currentCombo === 5 ? '#f97316' : '#eab308';
   }
 
-  g.effects.push({
+  addEffect(g, {
     id: Math.random().toString(),
     x: g.minerX,
     y: g.minerY - 30,
@@ -438,8 +442,10 @@ function collectItem(g: GameState, item: MineItem, upgrades: UpgradeState, event
     fontSize: multiplier > 1.0 ? 15 : 13
   });
 
-  const sparkColor = definition.category === 'gem' ? definition.accent : item.type === 'pig' ? '#f2a2ad' : '#fbbf24';
-  createSparks(g, g.minerX, g.minerY - 10, sparkColor, 15);
+  const sparkColor = rarity ? RARITY_COLORS[rarity] : definition.category === 'gem' ? definition.accent : item.type === 'pig' ? '#f2a2ad' : '#fbbf24';
+  g.payoutTier = rarity;
+  g.payoutFlash = rarity ? 12 : 8;
+  createSparks(g, g.minerX, g.minerY - 10, sparkColor, rarity ? 27 : 17);
 
   if (g.tempStrengthPulls > 0 && item.type !== 'bag') g.tempStrengthPulls -= 1;
 

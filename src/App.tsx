@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Bomb, CheckCircle2, CircleDollarSign, Flame, Gem, Home, Pause, Pickaxe, Play, RefreshCw, Sparkles, Target, Trophy, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bomb, CheckCircle2, CircleDollarSign, Clock3, Flame, Gem, Home, Pause, Pickaxe, Play, RefreshCw, Sparkles, Target, Trophy, Volume2, VolumeX } from 'lucide-react';
 import { DAILY_MISSIONS, DAILY_REWARDS, MINERAL_BY_TYPE, WEEKLY_MISSIONS, WEEKLY_REWARD, getLevelBonus, getLevelConfig, getLevelUnlocks, getUnlockedMinerals } from './gameData';
 import { GameCanvas } from './components/GameCanvas';
 import { MineralSprite } from './components/CollectionGrid';
@@ -140,7 +140,7 @@ export default function App() {
     setNewUnlocks(unlockTypes);
     setStats((current) => ({
       ...current,
-      money: current.money + summary.earned + bonus.money,
+      money: current.money + summary.earned + bonus.money + (summary.earlyExtraction?.bonus ?? 0),
       totalScore: current.totalScore + summary.earned,
       combosMax: Math.max(current.combosMax, summary.maxCombo),
       dynamiteCount: current.dynamiteCount + bonus.dynamite,
@@ -398,6 +398,9 @@ export default function App() {
             <div><Gem /><span>Редких</span><strong>{lastSummary.rareCollected}</strong></div>
           </div>
           <div className="guild-payout"><img src={rewardChest} alt="" /><div><span>Премия по контракту ×{activeContract.rewardMultiplier.toFixed(2)}</span><strong>+${lastBonus.money} · +{lastBonus.xp} XP{lastBonus.dynamite ? ` · +${lastBonus.dynamite} TNT` : ''}</strong></div></div>
+          {lastSummary.earlyExtraction && (
+            <div className="extraction-report"><Clock3 size={16} /><span>Премия за досрочный подъём · {lastSummary.earlyExtraction.seconds} с</span><strong>+${lastSummary.earlyExtraction.bonus.toLocaleString()}</strong></div>
+          )}
           <div className="report-actions"><button onClick={() => { setShopMode('between-levels'); setGameState('shop'); }}>Зайти в мастерскую<ArrowRight /></button><button onClick={() => { setStats((current) => ({ ...current, level: current.level + 1 })); setGameState('map'); }}>К карте пластов</button></div>
         </main>
         {newUnlocks.length > 0 && (

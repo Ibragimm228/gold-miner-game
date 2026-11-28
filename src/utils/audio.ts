@@ -288,6 +288,27 @@ class AudioSynthesizer {
     osc2.stop(now + 0.4);
   }
 
+  playQuota() {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    [523.25, 659.25, 1046.5].forEach((frequency, index) => {
+      const start = ctx.currentTime + index * 0.075;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(frequency, start);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(0.12, start + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.34);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.35);
+    });
+  }
+
   playWin() {
     if (this.isMuted) return;
     this.init();

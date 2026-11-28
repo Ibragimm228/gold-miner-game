@@ -1,4 +1,12 @@
 import type { GameState } from './state';
+import type { VisualEffect } from '../types';
+
+const MAX_EFFECTS = 144;
+
+export function addEffect(g: GameState, effect: VisualEffect) {
+  if (g.effects.length >= MAX_EFFECTS) g.effects.shift();
+  g.effects.push(effect);
+}
 
 export function updateEffects(g: GameState) {
   g.effects.forEach((eff) => {
@@ -13,7 +21,7 @@ export function createSparks(g: GameState, x: number, y: number, color: string, 
   for (let i = 0; i < count; i++) {
     const angle = Math.random() * Math.PI * 2;
     const speed = 1.0 + Math.random() * 2.5;
-    g.effects.push({
+    addEffect(g, {
       id: Math.random().toString(),
       x,
       y,
@@ -31,7 +39,7 @@ export function createExplosionParticles(g: GameState, x: number, y: number) {
   for (let i = 0; i < 12; i++) {
     const angle = Math.random() * Math.PI * 2;
     const speed = 0.5 + Math.random() * 1.5;
-    g.effects.push({
+    addEffect(g, {
       id: Math.random().toString(),
       x,
       y,
@@ -50,7 +58,7 @@ export function createExplosionParticles(g: GameState, x: number, y: number) {
     const fireColors = ['#f97316', '#ef4444', '#facc15', '#ffffff'];
     const color = fireColors[Math.floor(Math.random() * fireColors.length)];
 
-    g.effects.push({
+    addEffect(g, {
       id: Math.random().toString(),
       x,
       y,

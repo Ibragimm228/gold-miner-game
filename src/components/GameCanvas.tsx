@@ -1,10 +1,11 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { Bomb, Clock3, Crosshair, Flame, Pause, Sparkles, Target } from 'lucide-react';
+import { ArrowUp, Bomb, Clock3, Crosshair, Flame, Pause, Sparkles, Target } from 'lucide-react';
 import type { CollectionEvent, ItemType, LevelSummary, PlayerStats, UpgradeState, MinerSkinId } from '../types';
 import { sounds } from '../utils/audio';
 import { MINERAL_ATLAS } from '../mineralSprites';
+import { getEarlyExtractionBonus } from '../balance';
 import { generateItems } from '../game/levelGen';
-import { launchHook as startHook, throwDynamite as startDynamite, updatePhysics, type PhysicsEvents } from '../game/physics';
+import { hasBlastTarget, launchHook as startHook, throwDynamite as startDynamite, updatePhysics, type PhysicsEvents } from '../game/physics';
 import { createGameState, resetLevel, resizeWorld, type GameState, type LevelPlan } from '../game/state';
 import { BackgroundLayer } from '../game/render/background';
 import { renderScene } from '../game/render/scene';
@@ -51,12 +52,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const [combo, setCombo] = useState(1);
   const [dynamiteCount, setDynamiteCount] = useState(stats.dynamiteCount);
   const [showIntro, setShowIntro] = useState(true);
+  const [blastReady, setBlastReady] = useState(false);
+  const blastReadyRef = useRef(false);
 
   const [mysteryAlert, setMysteryAlert] = useState<string | null>(null);
 
   const gameStateRef = useRef<GameState | null>(null);
   const game = gameStateRef.current ?? (gameStateRef.current = createGameState(upgrades));
   const levelEndedRef = useRef(false);
+  const quotaReached = currentScore >= plan.goal;
 
   useEffect(() => {
     if (!import.meta.env.DEV) return;
@@ -92,6 +96,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     setCurrentScore(0);
     setCombo(1);
     setShowIntro(true);
+    setBlastReady(false);
+    blastReadyRef.current = false;
     levelEndedRef.current = false;
 
     resetLevel(game, generateItems(stats.level, stats.difficulty, game.width, game.height, plan, upgrades, unlockedItems));
@@ -108,24 +114,31 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   }, [stats.level, isPaused, showIntro]);
 
   useEffect(() => {
-    if (timeLeft !== 0 || levelEndedRef.current) return;
-    levelEndedRef.current = true;
-    checkLevelEnd();
+    if (timeLeft === 0) finishLevel();
   }, [timeLeft]);
+
+  useEffect(() => {
+    if (quotaReached && !levelEndedRef.current) sounds.playQuota();
+  }, [quotaReached]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setShowIntro(false), 2600);
     return () => window.clearTimeout(timer);
   }, [stats.level]);
 
-  const checkLevelEnd = () => {
+  const finishLevel = (early = false) => {
+    if (levelEndedRef.current) return;
+    const success = game.moneyEarnedThisLevel >= plan.goal;
+    if (early && (!success || isPaused || timeLeft === 0)) return;
+    levelEndedRef.current = true;
     const summary: LevelSummary = {
       earned: game.moneyEarnedThisLevel,
       maxCombo: game.maxComboThisLevel,
       itemsCollected: game.itemsCollected,
       rareCollected: game.rareCollected,
+      earlyExtraction: early ? { seconds: timeLeft, bonus: getEarlyExtractionBonus(timeLeft, stats.level) } : null,
     };
-    if (game.moneyEarnedThisLevel >= plan.goal) {
+    if (success) {
       sounds.playWin();
       onLevelComplete(summary);
     } else {
@@ -235,6 +248,11 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         updatePhysics(game, upgrades, events);
         accumulator -= 1000 / 60;
       }
+      const ready = hasBlastTarget(game);
+      if (ready !== blastReadyRef.current) {
+        blastReadyRef.current = ready;
+        setBlastReady(ready);
+      }
       drawScene();
       animFrameId = requestAnimationFrame(updateAndRender);
     };
@@ -251,7 +269,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const progress = Math.min(100, currentScore / Math.max(1, plan.goal) * 100);
 
   return (
-    <main className={`game-frame ${timeLeft <= 10 ? 'is-urgent' : ''}`}>
+    <main className={`game-frame ${timeLeft <= 10 ? 'is-urgent' : ''}${quotaReached ? ' is-quota-reached' : ''}`}>
       <section className="game-hud">
         <div className="score-block">
           <div className="hud-label"><span><Target size={14} /> Добыча</span><strong>{Math.round(progress)}%</strong></div>
@@ -259,7 +277,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           <div className="progress-track score-progress"><span style={{ width: `${progress}%` }} /></div>
         </div>
         <div className="hud-status">
-          <div className={`combo-chip ${combo > 1 ? 'is-active' : ''}`}><Flame size={16} /><span>Комбо</span><strong>×{combo}</strong></div>
+          <div key={combo} className={`combo-chip ${combo > 1 ? 'is-active' : ''}`} data-tier={combo}><Flame size={16} /><span>Комбо</span><strong>×{combo}</strong></div>
           <div className="dynamite-chip"><Bomb size={16} /><span>TNT</span><strong>{dynamiteCount}</strong></div>
         </div>
         <div className="timer-block"><span><Clock3 size={14} /> Осталось</span><strong>{String(timeLeft).padStart(2, '0')}<small>с</small></strong></div>
@@ -271,7 +289,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
           <button className="level-intro" onClick={() => setShowIntro(false)}>
             <span>Пласт {stats.level}</span>
             <strong>Квота ${plan.goal.toLocaleString()}</strong>
-            <small>Клик или пробел — крюк · стрелка вверх — динамит</small>
+            <small className="intro-keyboard">Клик или пробел — крюк · стрелка вверх — динамит</small>
+            <small className="intro-touch">Коснись шахты, чтобы запустить крюк · кнопка «Динамит» сбросит груз</small>
           </button>
         )}
         {mysteryAlert && <div className="mystery-alert"><Sparkles size={18} />{mysteryAlert}</div>}
@@ -279,10 +298,19 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         <div className="rotate-hint">Поверни устройство для более точной добычи</div>
       </div>
 
+      {quotaReached && (
+        <aside className="quota-toast">
+          <div role="status"><Sparkles size={18} /><strong>Квота выполнена!</strong></div>
+          <button onClick={() => finishLevel(true)} disabled={isPaused || timeLeft === 0}>
+            <ArrowUp size={18} /> Подняться наверх <span>+${getEarlyExtractionBonus(timeLeft, stats.level).toLocaleString()}</span>
+          </button>
+        </aside>
+      )}
+
       <section className="game-controls">
         <div className="control-context"><span>Сложность</span><strong>{stats.difficulty}</strong></div>
         <button className="hook-button" onClick={launchHook}><Crosshair size={20} /><span>Запустить крюк</span></button>
-        <button className="blast-button" onClick={throwDynamite} disabled={dynamiteCount === 0}><Bomb size={19} /><span>Динамит</span><strong>{dynamiteCount}</strong></button>
+        <button className="blast-button" onClick={throwDynamite} aria-label="Динамит" disabled={!blastReady || dynamiteCount === 0 || isPaused || showIntro}><Bomb size={19} /><span>Динамит</span><strong>{dynamiteCount}</strong></button>
       </section>
     </main>
   );

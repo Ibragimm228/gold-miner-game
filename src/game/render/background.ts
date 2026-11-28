@@ -63,4 +63,15 @@ function drawBackground(ctx: CanvasRenderingContext2D, width: number, height: nu
   depthShade.addColorStop(1, 'rgba(4, 6, 8, .32)');
   ctx.fillStyle = depthShade;
   ctx.fillRect(0, 0, width, height);
+
+  ctx.save();
+  ctx.translate(width * 0.5, height * 0.48);
+  ctx.scale(width * 0.68, height * 0.78);
+  const vignette = ctx.createRadialGradient(0, 0, 0.15, 0, 0, 1);
+  vignette.addColorStop(0, 'rgba(2, 5, 9, .04)');
+  vignette.addColorStop(0.52, 'rgba(2, 5, 9, .14)');
+  vignette.addColorStop(1, 'rgba(2, 4, 9, .68)');
+  ctx.fillStyle = vignette;
+  ctx.fillRect(-1, -1, 2, 2);
+  ctx.restore();
 }
