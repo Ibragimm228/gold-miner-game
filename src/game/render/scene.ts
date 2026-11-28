@@ -5,7 +5,9 @@ import { drawAimGuide, drawHook, drawThrownDynamite } from './hook';
 import { drawMinerCharacter, drawWinch } from './miner';
 import { drawMineItem } from './items';
 import { drawEffects } from './effects';
-import { drawDust, drawItemGlow, drawLanterns, drawPayoutFlash } from './lighting';
+import { drawDarkness, drawDust, drawItemGlow, drawLanterns, drawPayoutFlash, drawResonance } from './lighting';
+import { goldRushActive, resonanceWave } from '../cave';
+import { drawCaveThreats } from './cave';
 
 interface SceneImages {
   cave: HTMLImageElement | null;
@@ -33,6 +35,7 @@ export function renderScene(
   drawLanterns(ctx, g);
   drawDust(ctx, g, false);
   drawAimGuide(ctx, g);
+  const wave = g.caveEvent === 'resonance' ? resonanceWave(g) : null;
 
   g.items.forEach((item, index) => {
     if (item.isCollected || item.isBlownUp) return;
@@ -51,13 +54,20 @@ export function renderScene(
 
     drawItemGlow(ctx, item, item.x, item.y, g.frame, index);
     drawMineItem(ctx, item.x, item.y, item, images.atlas);
+    if (wave !== null && MINERAL_BY_TYPE[item.type].category === 'gem') drawResonance(ctx, item, wave);
   });
 
+  drawCaveThreats(ctx, g);
   drawHook(ctx, g, images.atlas);
   drawThrownDynamite(ctx, g);
   drawMinerCharacter(ctx, g, images.miner);
   drawWinch(ctx, g);
   drawDust(ctx, g, true);
+  if (g.caveEvent === 'darkness') drawDarkness(ctx, g);
+  if (goldRushActive(g)) {
+    ctx.fillStyle = '#f4a52e39';
+    ctx.fillRect(0, 0, g.width, g.height);
+  }
   drawPayoutFlash(ctx, g);
   drawEffects(ctx, g.effects);
   ctx.restore();

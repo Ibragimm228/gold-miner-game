@@ -6,6 +6,7 @@ import { addEffect, createExplosionParticles, createSparks, updateEffects } from
 import { getRareTier, RARITY_COLORS } from './rarity';
 import { hookRange, traceHook } from './targeting';
 import type { GameState } from './state';
+import { goldRushActive, resonanceWave, updateCave } from './cave';
 
 export interface PhysicsEvents {
   addDynamite: () => void;
@@ -39,10 +40,11 @@ export function throwDynamite(g: GameState, dynamiteCount: number, onDecreaseDyn
   }
 }
 
-export function updatePhysics(g: GameState, upgrades: UpgradeState, events: PhysicsEvents) {
+export function updatePhysics(g: GameState, upgrades: UpgradeState, events: PhysicsEvents, levelStarted = true) {
   g.frame++;
   g.screenShake = Math.max(0, g.screenShake - 0.5);
   g.payoutFlash = Math.max(0, g.payoutFlash - 1);
+  if (levelStarted) updateCave(g);
   if (g.hitStopFrames > 0) {
     g.hitStopFrames--;
     return;
@@ -72,7 +74,7 @@ export function updatePhysics(g: GameState, upgrades: UpgradeState, events: Phys
       if (g.hookState === 'shooting' && distanceToHook < 105) item.alertTimer = 42;
       item.alertTimer = Math.max(0, (item.alertTimer ?? 0) - 1);
       const baseSpeed = Math.abs(item.vy ?? item.vx);
-      const speed = baseSpeed * ((item.alertTimer ?? 0) > 0 ? 1.55 : 1);
+      const speed = baseSpeed * ((item.alertTimer ?? 0) > 0 ? 1.55 : 1) / (1 + (g.perks.hunter ?? 0) * 0.3);
       item.x += Math.sign(item.vx || 1) * speed;
       item.y = (item.baseY ?? item.y) + Math.sin(item.motionPhase) * 2.2;
     } else if (item.vx !== undefined) {
@@ -94,7 +96,7 @@ export function updatePhysics(g: GameState, upgrades: UpgradeState, events: Phys
     item.fuseTime -= 1;
     item.pulseTime = (item.pulseTime ?? 0) + 0.28;
     if (item.fuseTime > 0 && item.fuseTime % 12 === 0) sounds.playTick();
-    if (item.fuseTime <= 0) triggerTNTExplosion(g, item);
+    if (item.fuseTime <= 0) triggerTNTExplosion(g, item, events);
   });
 
   updateEffects(g);
@@ -141,8 +143,37 @@ export function updatePhysics(g: GameState, upgrades: UpgradeState, events: Phys
       g.minerState = 'reeling_empty';
     }
 
-    const item = traceHook(g, dx, dy, previousLength, g.hookLength);
-    if (item) {
+    const target = traceHook(g, dx, dy, previousLength, g.hookLength);
+    if (target && 'threat' in target) {
+      const { threat, x, y } = target;
+      g.hookState = 'reeling';
+      g.minerState = 'reeling_empty';
+      if (threat.kind === 'bat') {
+        sounds.playClank();
+        g.screenShake = Math.max(g.screenShake, 4);
+        createSparks(g, g.hookX, g.hookY, '#ceadfc', 9);
+      } else if (threat.kind === 'gas') {
+        threat.active = false;
+        blastArea(g, x, y, 80, 8);
+      } else {
+        sounds.playClank();
+        threat.flash = 32;
+        threat.hits++;
+        g.hitStopFrames = 4;
+        g.screenShake = Math.max(g.screenShake, 6);
+        createSparks(g, x, y, '#ffca65', 24);
+        const { radius, weight, color } = MINERAL_BY_TYPE.gold_medium;
+        g.attachedItem = { id: `boss-chunk-${threat.hits}`, type: 'gold_medium', x, y, radius, weight, color, value: 350, isCollected: true, isBlownUp: false };
+        g.minerState = 'reeling_light';
+        if (threat.hits >= 3) {
+          threat.active = false;
+          const bonus = Math.max(1500, Math.round(g.levelGoal * 0.25));
+          g.bossBonus = bonus;
+          payDirect(g, events, x, y, `ЖИЛА РАСКОЛОТА · +$${bonus}`, bonus);
+        }
+      }
+    } else if (target) {
+      const { item } = target;
       sounds.playClank();
       g.hookState = 'reeling';
       if (item.type === 'dynamite_barrel') {
@@ -167,6 +198,8 @@ export function updatePhysics(g: GameState, upgrades: UpgradeState, events: Phys
       } else {
         g.attachedItem = item;
         item.isCollected = true;
+        g.extraItem = findExtraItem(g, item);
+        if (g.extraItem) g.extraItem.isCollected = true;
         g.minerState = item.weight > 4.5 ? 'reeling_heavy' : 'reeling_light';
         g.hitStopFrames = 4;
         g.screenShake = Math.max(g.screenShake, Math.min(7, 2.6 + item.weight * 0.64));
@@ -180,7 +213,7 @@ export function updatePhysics(g: GameState, upgrades: UpgradeState, events: Phys
     let reelSpeed = 6.0;
 
     if (g.attachedItem) {
-      const baseItemSpeed = 8.0 / g.attachedItem.weight;
+      const baseItemSpeed = 8.0 / (itemWeight(g, g.attachedItem) + (g.extraItem ? itemWeight(g, g.extraItem) * 0.5 : 0));
 
       let strengthMultiplier = 1 + upgrades.strengthPotion * UPGRADE_BALANCE.strengthPotion.effectPerLevel;
 
@@ -200,6 +233,7 @@ export function updatePhysics(g: GameState, upgrades: UpgradeState, events: Phys
       reelSpeed = 6.0 * (1 + upgrades.energyDrink * UPGRADE_BALANCE.energyDrink.effectPerLevel);
     }
 
+    reelSpeed *= 1 + (g.perks.fast_winch ?? 0) * 0.15;
     if (g.dynamiteThrown) reelSpeed = 0;
     g.drumAngle += reelSpeed * 0.053;
     g.hookLength -= reelSpeed;
@@ -215,6 +249,10 @@ export function updatePhysics(g: GameState, upgrades: UpgradeState, events: Phys
       if (g.attachedItem) {
         collectItem(g, g.attachedItem, upgrades, events);
         g.attachedItem = null;
+        if (g.extraItem) {
+          collectItem(g, g.extraItem, upgrades, events);
+          g.extraItem = null;
+        }
       } else {
         g.minerState = 'idle';
       }
@@ -247,6 +285,10 @@ export function updatePhysics(g: GameState, upgrades: UpgradeState, events: Phys
 
       g.dynamiteTarget.isBlownUp = true;
       if (g.attachedItem?.id === g.dynamiteTarget.id) g.attachedItem = null;
+      if (g.extraItem) {
+        g.extraItem.isBlownUp = true;
+        g.extraItem = null;
+      }
       g.dynamiteTarget = null;
       g.hookState = 'reeling';
       g.minerState = 'crying';
@@ -273,22 +315,35 @@ export function updatePhysics(g: GameState, upgrades: UpgradeState, events: Phys
   }
 }
 
-function triggerTNTExplosion(g: GameState, barrel: MineItem) {
-  barrel.isBlownUp = true;
+function itemWeight(g: GameState, item: MineItem) {
+  return item.type.startsWith('stone_') ? item.weight * (1 + (g.perks.greed ?? 0) * 0.15) : item.weight;
+}
+
+function findExtraItem(g: GameState, main: MineItem) {
+  const rank = g.perks.double_hook ?? 0;
+  if (!rank || Math.random() >= 1 - 0.85 ** rank) return null;
+  let nearest: MineItem | null = null;
+  let nearestDistance = 82;
+  for (const item of g.items) {
+    if (item.isCollected || item.isBlownUp || item.type === 'dynamite_barrel' || item.fallTarget !== undefined) continue;
+    const distance = Math.hypot(item.x - main.x, item.y - main.y);
+    if (distance >= nearestDistance) continue;
+    nearest = item;
+    nearestDistance = distance;
+  }
+  return nearest;
+}
+
+function blastArea(g: GameState, x: number, y: number, radius: number, shake: number) {
   sounds.playExplosion();
 
-  g.screenShake = 12;
-  createExplosionParticles(g, barrel.x, barrel.y);
+  g.screenShake = Math.max(g.screenShake, shake);
+  createExplosionParticles(g, x, y);
 
-  const explosionRadius = 125;
   g.items.forEach((item) => {
     if (item.isCollected || item.isBlownUp) return;
 
-    const dx = item.x - barrel.x;
-    const dy = item.y - barrel.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-
-    if (dist < explosionRadius) {
+    if (Math.hypot(item.x - x, item.y - y) < radius) {
       if (item.type === 'dynamite_barrel') {
         item.fuseTime = Math.min(item.fuseTime ?? 10, 10);
       } else {
@@ -297,18 +352,32 @@ function triggerTNTExplosion(g: GameState, barrel: MineItem) {
       createSparks(g, item.x, item.y, '#78716c', 6);
     }
   });
+}
 
+function triggerTNTExplosion(g: GameState, barrel: MineItem, events: PhysicsEvents) {
+  barrel.isBlownUp = true;
+  blastArea(g, barrel.x, barrel.y, 125, 12);
+  const cash = (g.perks.demolition ?? 0) * 100;
+  payDirect(g, events, barrel.x, barrel.y, cash ? `БАБАХ! +$${cash}` : 'БАБАХ!', cash);
+  if (cash) events.onCollection({ type: barrel.type, value: cash, rare: false, combo: g.currentCombo });
+}
+
+function payDirect(g: GameState, events: PhysicsEvents, x: number, y: number, text: string, cash: number) {
+  if (cash) {
+    g.moneyEarnedThisLevel += cash;
+    events.setScore(g.moneyEarnedThisLevel);
+  }
   addEffect(g, {
     id: Math.random().toString(),
-    x: barrel.x,
-    y: barrel.y - 20,
+    x,
+    y: y - 20,
     type: 'score',
     color: '#f97316',
     life: 1.0,
     maxLife: 50,
     vx: 0,
     vy: -1.0,
-    text: 'БАБАХ!',
+    text,
     fontSize: 18
   });
 }
@@ -319,16 +388,19 @@ function collectItem(g: GameState, item: MineItem, upgrades: UpgradeState, event
   const isTrash = definition.category === 'obstacle' && item.type !== 'dynamite_barrel';
   let scoreEarned = item.value;
   let mysteryMsg = '';
+  const luckyBag = g.perks.lucky_bag ?? 0;
+  const steelNerves = g.perks.steel_nerves ?? 0;
+  const hunter = g.perks.hunter ?? 0;
 
   if (item.type === 'bag') {
     sounds.playMystery();
-    let roll = Math.random();
+    let roll = Math.random() * (luckyBag ? 0.95 : 1);
     const clover = upgrades.luckyClover;
     if (roll >= 0.95 && clover > 0 && Math.random() < clover / 3) roll = Math.random() * 0.95;
 
     if (roll < 0.35) {
       const baseCash = 100 + Math.floor(Math.random() * 121);
-      scoreEarned = baseCash * (1 + clover * 0.12);
+      scoreEarned = baseCash * (1 + clover * 0.12 + Math.max(0, luckyBag - 1) * 0.25);
       mysteryMsg = `Кошель с монетами · +$${Math.floor(scoreEarned)}`;
       createSparks(g, g.minerX, g.minerY - 30, '#f6c85f', 18);
     } else if (roll < 0.6) {
@@ -363,16 +435,19 @@ function collectItem(g: GameState, item: MineItem, upgrades: UpgradeState, event
     }
   } else if (item.type === 'skull') {
     sounds.playStone();
-    events.changeTime(-3);
+    const penalty = 3 - Math.max(0, steelNerves - 1);
+    if (penalty) events.changeTime(-penalty);
     const relicChance = 0.16 + upgrades.luckyClover * 0.02;
     if (Math.random() < relicChance) scoreEarned = 210;
-    events.showMysteryAlert(scoreEarned > item.value ? 'Проклятие −3с · монета в глазнице +$210' : 'Проклятый череп · −3 секунды', 2800);
+    const warning = penalty ? `Проклятие −${penalty}с` : 'Проклятие нейтрализовано';
+    events.showMysteryAlert(scoreEarned > item.value ? `${warning} · монета в глазнице +$210` : warning, 2800);
     createSparks(g, g.minerX, g.minerY - 20, '#d96355', 16);
   } else if (item.type === 'pig') {
     sounds.playGold();
+    scoreEarned *= 1 + hunter;
     mysteryMsg = item.variant === 'gem'
-      ? `Поймана свинка с самоцветом · +$${item.value}`
-      : `Поймана шахтная свинка · +$${item.value}`;
+      ? `Поймана свинка с самоцветом · +$${scoreEarned}`
+      : `Поймана шахтная свинка · +$${scoreEarned}`;
     events.showMysteryAlert(mysteryMsg, 2400);
     createSparks(g, g.minerX, g.minerY - 18, item.variant === 'gem' ? '#78dff2' : '#f2a2ad', 16);
   } else {
@@ -386,13 +461,21 @@ function collectItem(g: GameState, item: MineItem, upgrades: UpgradeState, event
   }
 
   let multiplier = 1.0;
+  const chain = g.perks.chain ?? 0;
+  if (item.type.startsWith('gold_')) scoreEarned *= 1 + (g.perks.greed ?? 0) * 0.2;
+  if (definition.category === 'gem') {
+    scoreEarned *= 1 + (g.perks.jeweler ?? 0) * 0.3;
+    if (g.caveEvent === 'resonance') scoreEarned *= 0.75 + resonanceWave(g);
+  }
+  if (definition.category === 'relic' || definition.category === 'fossil') scoreEarned *= 1 + (g.perks.archaeologist ?? 0) * 0.4;
+  if (goldRushActive(g)) scoreEarned *= 2;
   if (isValuable) {
     g.valuableStreak += 1;
-    g.currentCombo = Math.min(5, g.valuableStreak);
+    g.currentCombo = Math.min(chain ? 7 : 5, g.valuableStreak);
     g.maxComboThisLevel = Math.max(g.maxComboThisLevel, g.currentCombo);
-    multiplier = COMBO_MULTIPLIERS[g.currentCombo];
+    multiplier = COMBO_MULTIPLIERS[g.currentCombo] + (g.currentCombo >= 6 ? Math.max(0, chain - 1) * 0.15 : 0);
     events.setCombo(g.currentCombo);
-  } else if (isTrash) {
+  } else if (isTrash && !steelNerves) {
     g.valuableStreak = 0;
     g.currentCombo = 1;
     events.setCombo(1);
@@ -425,7 +508,7 @@ function collectItem(g: GameState, item: MineItem, upgrades: UpgradeState, event
 
   if (multiplier > 1.0) {
     floatingText += ` (КОМБО x${g.currentCombo}!)`;
-    textColor = g.currentCombo === 5 ? '#f97316' : '#eab308';
+    textColor = g.currentCombo >= 5 ? '#f97316' : '#eab308';
   }
 
   addEffect(g, {

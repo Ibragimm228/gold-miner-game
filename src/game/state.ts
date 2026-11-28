@@ -1,6 +1,7 @@
-import type { MineItem, UpgradeState, VisualEffect } from '../types';
+import type { CaveEventId, MineItem, RunPerks, UpgradeState, VisualEffect } from '../types';
 import type { ContractKind } from '../worldData';
 import type { RareTier } from './rarity';
+import type { CaveThreat } from './cave';
 
 export interface LevelPlan {
   goal: number;
@@ -24,12 +25,19 @@ export const createGameState = (upgrades: UpgradeState) => ({
   swingSpeed: 0.022,
   swingDir: 1,
   attachedItem: null as MineItem | null,
+  extraItem: null as MineItem | null,
 
   dynamiteThrown: false,
   dynamiteProgress: 0,
   dynamiteTarget: null as MineItem | null,
 
   items: [] as MineItem[],
+  perks: {} as RunPerks,
+  caveEvent: null as CaveEventId | null,
+  threats: [] as CaveThreat[],
+  bossBonus: 0,
+  caveFrame: 0,
+  levelGoal: 0,
   effects: [] as VisualEffect[],
   screenShake: 0,
   frame: 0,
@@ -56,8 +64,14 @@ export const createGameState = (upgrades: UpgradeState) => ({
 
 export type GameState = ReturnType<typeof createGameState>;
 
-export function resetLevel(g: GameState, items: MineItem[]) {
+export function resetLevel(g: GameState, items: MineItem[], goal: number, perks: RunPerks, caveEvent: CaveEventId | null, threats: CaveThreat[]) {
   g.items = items;
+  g.perks = perks;
+  g.caveEvent = caveEvent;
+  g.threats = threats;
+  g.bossBonus = 0;
+  g.caveFrame = 0;
+  g.levelGoal = goal;
   g.moneyEarnedThisLevel = 0;
   g.maxComboThisLevel = 1;
   g.currentCombo = 1;
@@ -67,6 +81,7 @@ export function resetLevel(g: GameState, items: MineItem[]) {
   g.hookState = 'swinging';
   g.hookLength = g.minHookLength;
   g.attachedItem = null;
+  g.extraItem = null;
   g.dynamiteThrown = false;
   g.dynamiteTarget = null;
   g.minerState = 'idle';
@@ -95,6 +110,7 @@ export function resizeWorld(game: GameState, nextWidth: number, nextHeight: numb
       if (item.baseY !== undefined) item.baseY *= scaleY;
       if (item.minX !== undefined) item.minX *= scaleX;
       if (item.maxX !== undefined) item.maxX *= scaleX;
+      if (item.fallTarget !== undefined) item.fallTarget *= scaleY;
     });
     game.effects.forEach((effect) => {
       effect.x *= scaleX;

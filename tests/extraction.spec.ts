@@ -41,6 +41,7 @@ test('подсказки учитывают сенсорный экран, а д
   await expect(extract).toBeDisabled();
   await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
   await extract.click();
+  await page.locator('.perk-card').first().click();
   await expect(page.getByRole('heading', { name: /Отличная добыча/ })).toBeVisible();
   const report = page.locator('.extraction-report');
   await expect(report).toContainText('Премия за досрочный подъём');
@@ -73,6 +74,7 @@ for (const hitsQuota of [true, false]) {
       await expect(page.getByRole('status')).toHaveText('Квота выполнена!');
     }
     for (let second = 0; second <= plan.time; second++) await page.clock.fastForward(1000);
+    if (hitsQuota) await page.locator('.perk-card').first().click();
     await expect(page.getByText(hitsQuota ? 'Квота выполнена' : 'Квота не выполнена', { exact: true })).toBeVisible();
     await expect(page.locator('.extraction-report')).toHaveCount(0);
   });

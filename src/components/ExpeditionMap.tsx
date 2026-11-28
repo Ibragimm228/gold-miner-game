@@ -1,24 +1,27 @@
 import { useMemo, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ChevronRight, Clock3, Coins, Flag, Gem, Map, Pickaxe, Shield, Skull, Sparkles } from 'lucide-react';
 import { MINERAL_BY_TYPE, getLevelConfig } from '../gameData';
-import { PlayerStats, UpgradeState } from '../types';
-import { StageContract, getBiomeForLevel, getStageContracts } from '../worldData';
+import { CaveEventId, PlayerStats, RunPerks, UpgradeState } from '../types';
+import { CAVE_EVENTS, StageContract, getBiomeForLevel, getCaveRewardMultiplier, getStageContracts, isBossLevel } from '../worldData';
 
 interface ExpeditionMapProps {
   stats: PlayerStats;
   upgrades: UpgradeState;
+  caveEvent: CaveEventId | null;
+  perks: RunPerks;
   onLaunch: (contract: StageContract) => void;
   onBack: () => void;
 }
 
-export function ExpeditionMap({ stats, upgrades, onLaunch, onBack }: ExpeditionMapProps) {
+export function ExpeditionMap({ stats, upgrades, caveEvent, perks, onLaunch, onBack }: ExpeditionMapProps) {
   const biome = getBiomeForLevel(stats.level);
   const contracts = useMemo(() => getStageContracts(stats.level), [stats.level]);
   const [selectedId, setSelectedId] = useState(contracts[0].id);
   const selected = contracts.find((contract) => contract.id === selectedId) ?? contracts[0];
   const basePlan = getLevelConfig(stats.level, stats.difficulty, upgrades.pocketWatch);
   const goal = Math.round(basePlan.goal * selected.goalMultiplier / 50) * 50;
-  const time = Math.max(30, Math.round(basePlan.time * selected.timeMultiplier));
+  const time = Math.max(30, Math.round(basePlan.time * selected.timeMultiplier)) + (perks.second_wind ?? 0) * 8;
+  const event = caveEvent ? CAVE_EVENTS[caveEvent] : null;
   const route = Array.from({ length: 5 }, (_, index) => stats.level + index);
 
   return (
@@ -35,10 +38,10 @@ export function ExpeditionMap({ stats, upgrades, onLaunch, onBack }: ExpeditionM
           <div className="route-intro"><span><Map />Карта штрека</span><p>{biome.description}</p></div>
           <div className="route-line">
             {route.map((level, index) => (
-              <div className={`${index === 0 ? 'current' : ''} ${index === route.length - 1 ? 'boss' : ''}`} key={level}>
-                <i>{index === route.length - 1 ? <Skull /> : index === 0 ? <Pickaxe /> : <Flag />}</i>
+              <div className={`${index === 0 ? 'current' : ''} ${isBossLevel(level) ? 'boss' : ''}`} key={level}>
+                <i>{isBossLevel(level) ? <Skull /> : index === 0 ? <Pickaxe /> : <Flag />}</i>
                 <span>Пласт {level}</span>
-                <small>{index === 0 ? 'Текущий' : index === route.length - 1 ? 'Хранилище' : 'Не разведано'}</small>
+                <small>{isBossLevel(level) ? 'Жила-исполин' : index === 0 ? 'Текущий' : 'Не разведано'}</small>
               </div>
             ))}
           </div>
@@ -64,8 +67,10 @@ export function ExpeditionMap({ stats, upgrades, onLaunch, onBack }: ExpeditionM
           <div className="briefing-strip">
             <div><Coins /><span>Квота</span><strong>${goal.toLocaleString()}</strong></div>
             <div><Clock3 /><span>Время</span><strong>{time} сек.</strong></div>
-            <div><Sparkles /><span>Премия</span><strong>×{selected.rewardMultiplier.toFixed(2)}</strong></div>
+            <div><Sparkles /><span>Премия</span><strong>×{(selected.rewardMultiplier * getCaveRewardMultiplier(caveEvent)).toFixed(2)}</strong></div>
           </div>
+          {event && <p className="cave-briefing" style={{ color: event.color }}><strong>{event.symbol} {event.name}</strong><span>{event.description}</span></p>}
+          {isBossLevel(stats.level) && <p className="cave-briefing boss-briefing"><strong>Жила-исполин</strong><span>Три захвата расколют броню. За победу — клад и гарантированная редкая карта.</span></p>}
           <button className="launch-expedition" onClick={() => onLaunch(selected)}><Pickaxe />Начать спуск<ChevronRight /></button>
         </section>
       </main>

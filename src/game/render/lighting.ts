@@ -10,6 +10,7 @@ const GLOWS = {
 };
 type Glow = keyof typeof GLOWS;
 const sprites = new Map<Glow, HTMLCanvasElement>();
+let darknessLayer: HTMLCanvasElement | undefined;
 
 function glowSprite(kind: Glow) {
   const cached = sprites.get(kind);
@@ -46,6 +47,44 @@ export function drawLanterns(ctx: CanvasRenderingContext2D, g: GameState) {
   drawGlow(ctx, 'beam', 0, 51, 70, 113);
   ctx.globalAlpha = 0.62;
   drawGlow(ctx, 'beam', 0, 0, 37, 31);
+  ctx.restore();
+}
+
+export function drawDarkness(ctx: CanvasRenderingContext2D, g: GameState) {
+  darknessLayer ??= document.createElement('canvas');
+  const width = Math.ceil(g.width);
+  const height = Math.ceil(g.height);
+  if (darknessLayer.width !== width || darknessLayer.height !== height) {
+    darknessLayer.width = width;
+    darknessLayer.height = height;
+  }
+  const mask = darknessLayer.getContext('2d');
+  if (!mask) return;
+  mask.clearRect(0, 0, width, height);
+  mask.fillStyle = '#030209fa';
+  mask.fillRect(0, 0, width, height);
+  mask.save();
+  mask.globalCompositeOperation = 'destination-out';
+  const lamp = glowSprite('lamp');
+  const beam = glowSprite('beam');
+  if (lamp) {
+    for (let pass = 0; pass < 3; pass++) mask.drawImage(lamp, g.minerX - 155, g.minerY - 148, 310, 245);
+  }
+  if (beam) {
+    mask.translate(g.hookX, g.hookY);
+    mask.rotate(-g.hookAngle);
+    for (let pass = 0; pass < 3; pass++) mask.drawImage(beam, -64, -53, 128, 224);
+  }
+  mask.restore();
+  ctx.drawImage(darknessLayer, 0, 0, g.width, g.height);
+}
+
+export function drawResonance(ctx: CanvasRenderingContext2D, item: MineItem, wave: number) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  ctx.globalAlpha = 0.18 + 0.67 * wave;
+  const radius = item.radius * (1.6 + wave);
+  drawGlow(ctx, 'rare', item.x, item.y, radius, radius);
   ctx.restore();
 }
 

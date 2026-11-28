@@ -1,3 +1,66 @@
+.perk-draft {
+  min-height: 100svh;
+  display: grid;
+  align-content: center;
+  gap: 32px;
+  padding: clamp(20px, 5vw, 68px);
+  background: linear-gradient(180deg, #170e14a8, #120c12 97%), var(--draft-cave) center / cover;
+  color: #fff2db;
+}
+
+.perk-draft header, .perk-cards { width: min(100%, 1032px); margin-inline: auto; }
+.perk-draft h1 { margin: 8px 0; font-size: clamp(28px, 5vw, 57px); }
+.perk-draft header p { color: #d3baa4; }
+.perk-draft-kicker { color: #ffcb78; display: flex; align-items: center; gap: 8px; }
+.perk-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.perk-card {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto auto auto 1fr auto;
+  text-align: left;
+  padding: clamp(12px, 2.4vw, 25px);
+  border: 1px solid color-mix(in srgb, var(--perk-color) 47%, #342330);
+  border-radius: 16px;
+  background: radial-gradient(ellipse at 50% 24%, color-mix(in srgb, var(--perk-color) 20%, #231921), #231921 72%);
+  color: #fff0db;
+  cursor: pointer;
+}
+.perk-card:hover, .perk-card:focus-visible { border-color: var(--perk-color); box-shadow: 0 0 20px color-mix(in srgb, var(--perk-color) 25%, transparent); }
+.perk-card-rarity { color: var(--perk-color); letter-spacing: 0.1em; text-transform: uppercase; font-size: 11px; font-weight: 700; }
+.perk-card-symbol { color: var(--perk-color); font-size: clamp(32px, 6vw, 82px); text-align: center; text-shadow: 0 0 23px var(--perk-color); }
+.perk-card strong { font-size: clamp(16px, 2.2vw, 26px); }
+.perk-card p { color: #d3baa4; margin: 8px 0 18px; }
+.perk-card-action { display: flex; justify-content: space-between; align-items: center; padding-top: 11px; border-top: 1px solid #ffffff26; color: var(--perk-color); }
+.cave-briefing { margin: 8px 0; padding: 8px 12px; border-left: 2px solid currentColor; background: #171019c9; }
+.cave-briefing span { color: #e7cdba; margin-inline-start: 8px; }
+.boss-briefing { color: #ffba65; }
+.run-hud { position: relative; display: flex; align-content: center; flex-wrap: wrap; gap: 4px; max-width: 210px; }
+.run-pip { border: 1px solid currentColor; border-radius: 5px; padding: 1px 5px; background: #170e16db; font-size: 12px; white-space: nowrap; }
+.run-perk { pointer-events: auto; cursor: help; }
+.run-perk:is(:hover, :focus)::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 5px);
+  left: 0;
+  width: min(190px, calc(100vw - 160px));
+  padding: 7px 9px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  background: #171019;
+  text-align: left;
+  white-space: normal;
+  pointer-events: none;
+}
+@media (max-width: 560px) {
+  .perk-draft { gap: 15px; }
+  .perk-cards { grid-template-columns: 1fr; gap: 8px; }
+  .perk-card { display: block; }
+  .perk-card-symbol { float: right; margin-inline-start: 8px; font-size: 33px; }
+  .perk-card strong { display: block; }
+  .perk-card p { font-size: 13px; margin-bottom: 5px; }
+  .hud-status .run-hud { max-width: calc(100vw - 153px); }
+}
 :root {
   font-family: "Rubik Variable", "Segoe UI", sans-serif;
   color: #fff2d2;
@@ -2496,6 +2559,8 @@ button:disabled {
 .combo-chip[data-tier="3"] { --combo-tier: #80e8ff; }
 .combo-chip[data-tier="4"] { --combo-tier: #e0a3ff; }
 .combo-chip[data-tier="5"] { --combo-tier: #ff9877; }
+.combo-chip[data-tier="6"] { --combo-tier: #ff9bf4; }
+.combo-chip[data-tier="7"] { --combo-tier: #65e9ff; }
 .combo-chip.is-active strong { color: var(--combo-tier); }
 
 @keyframes combo-pop {

@@ -15,7 +15,7 @@ export const UPGRADE_BALANCE: Record<keyof UpgradeState, UpgradeBalanceRule> = {
   energyDrink: { costs: [650, 1400, 2500], effectPerLevel: 0.1 },
 };
 
-export const COMBO_MULTIPLIERS = [1, 1, 1.1, 1.22, 1.36, 1.55] as const;
+export const COMBO_MULTIPLIERS = [1, 1, 1.1, 1.22, 1.36, 1.55, 1.75, 2] as const;
 
 export const FAILURE_SALVAGE_RATE = 0.65;
 

@@ -94,6 +94,13 @@ export function drawHook(ctx: CanvasRenderingContext2D, g: GameState, atlas: HTM
   ctx.stroke();
 
   if (item) {
+    if (g.extraItem) {
+      ctx.save();
+      ctx.translate(item.radius + g.extraItem.radius * 0.42, depth * 0.89);
+      ctx.rotate(g.hookAngle);
+      drawMineItem(ctx, 0, 0, g.extraItem, atlas, true);
+      ctx.restore();
+    }
     ctx.save();
     ctx.translate(0, depth * 0.72);
     ctx.rotate(g.hookAngle);

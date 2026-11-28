@@ -1,13 +1,18 @@
 import { DAILY_MISSIONS, EMPTY_METRICS, DEFAULT_UPGRADES, MINERALS } from './gameData';
 import { getUpgradeMaximums } from './balance';
-import { CareerProfile, Difficulty, ItemType, MINER_SKIN_IDS, MinerSkinId, MissionMetrics, PlayerStats, SaveData, UpgradeState } from './types';
+import { CareerProfile, CaveEventId, Difficulty, ItemType, MINER_SKIN_IDS, MinerSkinId, MissionMetrics, PerkId, PlayerStats, RunProgress, SaveData, UpgradeState } from './types';
+import { CAVE_EVENTS, STAGE_CONTRACTS } from './worldData';
+import { PERKS } from './perkData';
 
 const SAVE_KEY = 'aurum_depths_save_v2';
+export const SAVE_VERSION = 3;
 const difficulties: Difficulty[] = ['easy', 'medium', 'hard', 'crazy'];
 const validItems = new Set(MINERALS.map((item) => item.type));
 const validMinerSkins = new Set<string>(MINER_SKIN_IDS);
 const validMissionIds = new Set(DAILY_MISSIONS.map((mission) => mission.id));
 const upgradeMaximums = getUpgradeMaximums();
+const perkIds = new Set<string>(PERKS.map(({ id }) => id));
+const caveEventIds = new Set<string>(Object.keys(CAVE_EVENTS));
 
 const safeNumber = (value: unknown, fallback: number, minimum = 0, maximum = Number.MAX_SAFE_INTEGER) =>
   typeof value === 'number' && Number.isFinite(value)
@@ -79,7 +84,7 @@ const normalizeMetrics = (value?: Partial<MissionMetrics>): MissionMetrics => ({
   items: safeNumber(value?.items, EMPTY_METRICS.items),
   rareItems: safeNumber(value?.rareItems, EMPTY_METRICS.rareItems),
   levels: safeNumber(value?.levels, EMPTY_METRICS.levels),
-  bestCombo: safeNumber(value?.bestCombo, EMPTY_METRICS.bestCombo, 0, 5),
+  bestCombo: safeNumber(value?.bestCombo, EMPTY_METRICS.bestCombo, 0, 7),
 });
 
 const normalizeCareer = (value?: Partial<CareerProfile>): CareerProfile => {
@@ -125,34 +130,74 @@ export const refreshCareerPeriods = (value: CareerProfile): CareerProfile => {
   };
 };
 
+export const createRun = (): RunProgress => ({ perks: {}, cave: null, supplyLevel: 0, checkpoint: null });
+
+function normalizeRun(value: Partial<RunProgress> | undefined, level: number): RunProgress {
+  const run = createRun();
+  for (const perk of PERKS) {
+    const stacks = safeNumber(value?.perks?.[perk.id], 0, 0, perk.max);
+    if (stacks > 0) run.perks[perk.id] = stacks;
+  }
+  if (value?.cave?.level === level) {
+    const event = value.cave.event;
+    run.cave = { level, event: event && caveEventIds.has(event) ? event as CaveEventId : null };
+  }
+  run.supplyLevel = safeNumber(value?.supplyLevel, 0, 0, level);
+  const checkpoint = value?.checkpoint;
+  const choices = uniqueStrings(checkpoint?.choices, perkIds) as PerkId[];
+  if (checkpoint && choices.length === 3 && checkpoint.summary && checkpoint.bonus) {
+    const { summary, bonus } = checkpoint;
+    const seconds = safeNumber(summary.earlyExtraction?.seconds, 0);
+    run.checkpoint = {
+      choices,
+      picked: checkpoint.picked && choices.includes(checkpoint.picked) ? checkpoint.picked : null,
+      contract: STAGE_CONTRACTS.find(({ id }) => id === checkpoint.contract)?.id ?? 'extraction',
+      summary: {
+        earned: safeNumber(summary.earned, 0),
+        maxCombo: safeNumber(summary.maxCombo, 1, 1, 7),
+        itemsCollected: safeNumber(summary.itemsCollected, 0),
+        rareCollected: safeNumber(summary.rareCollected, 0),
+        earlyExtraction: seconds ? { seconds, bonus: safeNumber(summary.earlyExtraction?.bonus, 0) } : null,
+        bossBonus: safeNumber(summary.bossBonus, 0),
+      },
+      bonus: { money: safeNumber(bonus.money, 0), xp: safeNumber(bonus.xp, 0), dynamite: safeNumber(bonus.dynamite, 0) },
+    };
+  }
+  return run;
+}
+
 export const loadSave = (): SaveData => {
   const fallback: SaveData = {
-    version: 2,
+    version: SAVE_VERSION,
     stats: createStats(),
     upgrades: { ...DEFAULT_UPGRADES },
     career: createCareer(),
     hasActiveRun: false,
+    run: createRun(),
   };
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<SaveData>;
-    if (parsed.version !== 2) return fallback;
+    if (parsed.version !== 2 && parsed.version !== SAVE_VERSION) return fallback;
     const rawStats = parsed.stats as Partial<PlayerStats> | undefined;
     const difficulty = difficulties.includes(rawStats?.difficulty as Difficulty) ? rawStats?.difficulty as Difficulty : fallback.stats.difficulty;
+    const level = safeNumber(rawStats?.level, 1, 1, 999);
+    const hasActiveRun = Boolean(parsed.hasActiveRun);
     return {
-      version: 2,
+      version: SAVE_VERSION,
       stats: {
         money: safeNumber(rawStats?.money, 0),
         totalScore: safeNumber(rawStats?.totalScore, 0),
-        level: safeNumber(rawStats?.level, 1, 1, 999),
+        level,
         dynamiteCount: safeNumber(rawStats?.dynamiteCount, 2, 0, 999),
         difficulty,
-        combosMax: safeNumber(rawStats?.combosMax, 1, 1, 5),
+        combosMax: safeNumber(rawStats?.combosMax, 1, 1, 7),
       },
       upgrades: normalizeUpgrades(parsed.upgrades),
       career: normalizeCareer(parsed.career),
-      hasActiveRun: Boolean(parsed.hasActiveRun),
+      hasActiveRun,
+      run: hasActiveRun && parsed.version === SAVE_VERSION ? normalizeRun(parsed.run, level) : createRun(),
     };
   } catch {
     return fallback;

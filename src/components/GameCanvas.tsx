@@ -1,6 +1,8 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { ArrowUp, Bomb, Clock3, Crosshair, Flame, Pause, Sparkles, Target } from 'lucide-react';
-import type { CollectionEvent, ItemType, LevelSummary, PlayerStats, UpgradeState, MinerSkinId } from '../types';
+import type { CaveEventId, CollectionEvent, ItemType, LevelSummary, PlayerStats, RunPerks, UpgradeState, MinerSkinId } from '../types';
+import { PERKS, PERK_COLORS } from '../perkData';
+import { CAVE_EVENTS, isBossLevel } from '../worldData';
 import { sounds } from '../utils/audio';
 import { MINERAL_ATLAS } from '../mineralSprites';
 import { getEarlyExtractionBonus } from '../balance';
@@ -9,11 +11,14 @@ import { hasBlastTarget, launchHook as startHook, throwDynamite as startDynamite
 import { createGameState, resetLevel, resizeWorld, type GameState, type LevelPlan } from '../game/state';
 import { BackgroundLayer } from '../game/render/background';
 import { renderScene } from '../game/render/scene';
+import { createCaveThreats } from '../game/cave';
 
 interface GameCanvasProps {
   stats: PlayerStats;
   upgrades: UpgradeState;
   plan: LevelPlan;
+  perks: RunPerks;
+  caveEvent: CaveEventId | null;
   background: string;
   minerSrc: string;
   skinId: MinerSkinId;
@@ -30,6 +35,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   stats,
   upgrades,
   plan,
+  perks,
+  caveEvent,
   background,
   minerSrc,
   skinId,
@@ -52,6 +59,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const [combo, setCombo] = useState(1);
   const [dynamiteCount, setDynamiteCount] = useState(stats.dynamiteCount);
   const [showIntro, setShowIntro] = useState(true);
+  const introRef = useRef(true);
   const [blastReady, setBlastReady] = useState(false);
   const blastReadyRef = useRef(false);
 
@@ -61,6 +69,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   const game = gameStateRef.current ?? (gameStateRef.current = createGameState(upgrades));
   const levelEndedRef = useRef(false);
   const quotaReached = currentScore >= plan.goal;
+  const event = caveEvent ? CAVE_EVENTS[caveEvent] : null;
+  const activePerks = PERKS.filter(({ id }) => perks[id]);
+
+  const dismissIntro = () => {
+    introRef.current = false;
+    setShowIntro(false);
+  };
 
   useEffect(() => {
     if (!import.meta.env.DEV) return;
@@ -96,12 +111,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
     setCurrentScore(0);
     setCombo(1);
     setShowIntro(true);
+    introRef.current = true;
     setBlastReady(false);
     blastReadyRef.current = false;
     levelEndedRef.current = false;
 
-    resetLevel(game, generateItems(stats.level, stats.difficulty, game.width, game.height, plan, upgrades, unlockedItems));
-  }, [stats.level, stats.difficulty, plan.contract, plan.goal, plan.time]);
+    resetLevel(game, generateItems(stats.level, stats.difficulty, game.width, game.height, plan, upgrades, unlockedItems), plan.goal, perks, caveEvent, createCaveThreats(stats.level));
+  }, [stats.level, stats.difficulty, plan.contract, plan.goal, plan.time, perks, caveEvent]);
 
   useEffect(() => {
     if (isPaused || showIntro || levelEndedRef.current) return;
@@ -122,7 +138,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
   }, [quotaReached]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setShowIntro(false), 2600);
+    const timer = window.setTimeout(dismissIntro, 2600);
     return () => window.clearTimeout(timer);
   }, [stats.level]);
 
@@ -137,6 +153,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       itemsCollected: game.itemsCollected,
       rareCollected: game.rareCollected,
       earlyExtraction: early ? { seconds: timeLeft, bonus: getEarlyExtractionBonus(timeLeft, stats.level) } : null,
+      bossBonus: game.bossBonus,
     };
     if (success) {
       sounds.playWin();
@@ -245,7 +262,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       accumulator += Math.min(50, timestamp - previousTime);
       previousTime = timestamp;
       while (accumulator >= 1000 / 60) {
-        updatePhysics(game, upgrades, events);
+        updatePhysics(game, upgrades, events, !introRef.current);
         accumulator -= 1000 / 60;
       }
       const ready = hasBlastTarget(game);
@@ -279,6 +296,16 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
         <div className="hud-status">
           <div key={combo} className={`combo-chip ${combo > 1 ? 'is-active' : ''}`} data-tier={combo}><Flame size={16} /><span>Комбо</span><strong>×{combo}</strong></div>
           <div className="dynamite-chip"><Bomb size={16} /><span>TNT</span><strong>{dynamiteCount}</strong></div>
+          {(event || activePerks.length > 0 || isBossLevel(stats.level)) && (
+            <div className="run-hud">
+              {event && <span className="run-pip" title={event.description} style={{ color: event.color }}>{event.symbol} {event.name}</span>}
+              {isBossLevel(stats.level) && <span className="run-pip" style={{ color: '#ffcb78' }}>Жила-исполин</span>}
+              {activePerks.map((perk) => {
+                const tooltip = `${perk.name} · ур. ${perks[perk.id]}. ${perk.description}`;
+                return <button type="button" className="run-pip run-perk" key={perk.id} aria-label={tooltip} data-tooltip={tooltip} style={{ color: PERK_COLORS[perk.rarity] }}>{perk.symbol}{perks[perk.id]}</button>;
+              })}
+            </div>
+          )}
         </div>
         <div className="timer-block"><span><Clock3 size={14} /> Осталось</span><strong>{String(timeLeft).padStart(2, '0')}<small>с</small></strong></div>
       </section>
@@ -286,9 +313,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       <div className="canvas-stage">
         <canvas ref={canvasRef} onClick={launchHook} className="game-canvas" aria-label="Игровая шахта" data-skin={skinId} />
         {showIntro && !isPaused && (
-          <button className="level-intro" onClick={() => setShowIntro(false)}>
-            <span>Пласт {stats.level}</span>
+          <button className="level-intro" onClick={dismissIntro}>
+            <span>Пласт {stats.level}{isBossLevel(stats.level) ? ' · Жила-исполин' : ''}</span>
             <strong>Квота ${plan.goal.toLocaleString()}</strong>
+            {event && <small style={{ color: event.color }}>{event.name}</small>}
             <small className="intro-keyboard">Клик или пробел — крюк · стрелка вверх — динамит</small>
             <small className="intro-touch">Коснись шахты, чтобы запустить крюк · кнопка «Динамит» сбросит груз</small>
           </button>

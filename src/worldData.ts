@@ -1,7 +1,24 @@
 import caveOldMine from './assets/game/cave-old-mine.webp';
 import caveCrystal from './assets/game/cave-crystal.webp';
 import caveAncient from './assets/game/cave-ancient.webp';
-import { ItemType } from './types';
+import type { CaveEventId, ItemType } from './types';
+
+export const CAVE_EVENTS = {
+  gold_rush: { name: 'Золотая лихорадка', color: '#ffc963', symbol: '✷', description: 'Каждые 24 секунды наступает 8-секундное окно двойной стоимости. Следи за золотым светом.' },
+  rockfall: { name: 'Обвал', color: '#eead86', symbol: '▲', description: 'Каждые 12 секунд с потолка падают камни и руда. После падения их можно поднять.' },
+  darkness: { name: 'Темнота', color: '#ecb37a', symbol: '◐', description: 'Шахту видно только в свете фонаря и крюка. Выручка и премия по контракту увеличены на 25% при успехе.' },
+  tremors: { name: 'Подземные толчки', color: '#ffa294', symbol: '≈', description: 'Подземные толчки сдвигают находки и трясут шахту.' },
+  resonance: { name: 'Кристальный резонанс', color: '#b4b3ff', symbol: '◇', description: 'Самоцветы пульсируют: чем ярче свет, тем выше их стоимость при подъёме.' },
+} satisfies Record<CaveEventId, { name: string; color: string; symbol: string; description: string }>;
+
+export function rollCaveEvent(level: number, random = Math.random): CaveEventId | null {
+  if (level < 2 || random() >= 0.4) return null;
+  const events = Object.keys(CAVE_EVENTS) as CaveEventId[];
+  return events[Math.floor(random() * events.length)];
+}
+
+export const isBossLevel = (level: number) => level > 0 && level % 5 === 0;
+export const getCaveRewardMultiplier = (event: CaveEventId | null) => event === 'darkness' ? 1.25 : 1;
 
 export type BiomeId = 'old_mine' | 'crystal_grotto' | 'ancient_depths';
 export type ContractKind = 'extraction' | 'rich_vein' | 'rush';
@@ -53,7 +70,7 @@ export const BIOMES: BiomeDefinition[] = [
     accent: '#59d8dc',
     glow: 'rgba(89, 216, 220, .32)',
     levels: [4, 6],
-    hazards: ['Кристальный резонанс', 'Скользкий трос'],
+    hazards: ['Летучие мыши', 'Скользкий трос'],
     featured: ['emerald', 'ruby', 'sapphire', 'amethyst'],
   },
   {
