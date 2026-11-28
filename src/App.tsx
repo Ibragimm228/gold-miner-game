@@ -1,21 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Bomb, CheckCircle2, CircleDollarSign, Flame, Gem, Home, Pause, Pickaxe, Play, RefreshCw, Sparkles, Target, Trophy, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bomb, CheckCircle2, CircleDollarSign, Clock3, Flame, Gem, Home, Pause, Pickaxe, Play, RefreshCw, Sparkles, Target, Trophy, Volume2, VolumeX } from 'lucide-react';
 import { DAILY_MISSIONS, DAILY_REWARDS, MINERAL_BY_TYPE, WEEKLY_MISSIONS, WEEKLY_REWARD, getLevelBonus, getLevelConfig, getLevelUnlocks, getUnlockedMinerals } from './gameData';
 import { GameCanvas } from './components/GameCanvas';
 import { MineralSprite } from './components/CollectionGrid';
 import { ExpeditionMap } from './components/ExpeditionMap';
+import { PerkDraft } from './components/PerkDraft';
 import { MainMenu } from './components/MainMenu';
 import { Shop, type ShopMode } from './components/Shop';
 import { Wardrobe } from './components/Wardrobe';
-import { CareerProfile, CollectionEvent, Difficulty, LevelSummary, MinerSkinId, MissionMetrics, PlayerStats, Reward, UpgradeState } from './types';
-import { getDayKey, getPreviousDayKey, loadSave, persistSave, refreshCareerPeriods } from './storage';
+import { CareerProfile, CollectionEvent, Difficulty, LevelSummary, MinerSkinId, MissionMetrics, PerkId, PlayerStats, Reward, UpgradeState } from './types';
+import { createRun, getDayKey, getPreviousDayKey, loadSave, persistSave, refreshCareerPeriods, SAVE_VERSION } from './storage';
 import { sounds } from './utils/audio';
 import rewardChest from './assets/game/reward-chest.webp';
-import { STAGE_CONTRACTS, StageContract, getBiomeForLevel } from './worldData';
+import { STAGE_CONTRACTS, StageContract, getBiomeForLevel, getCaveRewardMultiplier, isBossLevel, rollCaveEvent } from './worldData';
+import { draftPerks } from './perkData';
 import { FAILURE_SALVAGE_RATE } from './balance';
 import { MINER_SKIN_BY_ID, MINER_SKINS } from './skins';
 
-type GameState = 'menu' | 'map' | 'playing' | 'level_clear' | 'shop' | 'wardrobe' | 'game_over';
+type GameState = 'menu' | 'map' | 'playing' | 'perk_draft' | 'level_clear' | 'shop' | 'wardrobe' | 'game_over';
 
 const addProgress = (progress: MissionMetrics, event: Partial<MissionMetrics>): MissionMetrics => ({
   earnings: progress.earnings + (event.earnings ?? 0),
@@ -35,12 +37,14 @@ const applyCollectionBatch = (career: CareerProfile, events: CollectionEvent[]):
   const fresh = refreshCareerPeriods(career);
   const progress = events.reduce<MissionMetrics>((total, event) => addProgress(total, {
     earnings: event.value,
-    items: 1,
-    rareItems: event.rare ? 1 : 0,
-    bestCombo: event.combo,
+    items: 'type' in event ? 1 : 0,
+    rareItems: 'type' in event && event.rare ? 1 : 0,
+    bestCombo: event.combo ?? 0,
   }), { earnings: 0, items: 0, rareItems: 0, levels: 0, bestCombo: 0 });
   const discovered = new Set(fresh.discovered);
-  events.forEach((event) => discovered.add(event.type));
+  events.forEach((event) => {
+    if ('type' in event) discovered.add(event.type);
+  });
   return {
     ...fresh,
     totalMined: fresh.totalMined + progress.earnings,
@@ -66,18 +70,33 @@ export default function App() {
   const [hasActiveRun, setHasActiveRun] = useState(initial.hasActiveRun);
   const [isPaused, setIsPaused] = useState(false);
   const [muted, setMuted] = useState(sounds.isMuted);
-  const [lastSummary, setLastSummary] = useState<LevelSummary | null>(null);
-  const [lastBonus, setLastBonus] = useState<Reward>({ money: 0, xp: 0, dynamite: 0 });
-  const [newUnlocks, setNewUnlocks] = useState<string[]>([]);
+  const [failedSummary, setFailedSummary] = useState<LevelSummary | null>(null);
+  const [run, setRun] = useState(initial.run);
   const [isNewRecord, setIsNewRecord] = useState(false);
   const [activeContract, setActiveContract] = useState<StageContract>(STAGE_CONTRACTS[0]);
   const claimLocks = useRef(new Set<string>());
   const purchaseLock = useRef(false);
   const pendingCollections = useRef<CollectionEvent[]>([]);
+  const currentBiome = getBiomeForLevel(stats.level);
+  const musicScene = gameState === 'playing' ? currentBiome.id : 'camp';
+  const bossMusic = gameState === 'playing' && isBossLevel(stats.level);
 
   useEffect(() => {
-    persistSave({ version: 2, stats, upgrades, career, hasActiveRun });
-  }, [stats, upgrades, career, hasActiveRun]);
+    window.addEventListener('pointerup', sounds.enableAudio, true);
+    window.addEventListener('keydown', sounds.enableAudio, true);
+    return () => {
+      window.removeEventListener('pointerup', sounds.enableAudio, true);
+      window.removeEventListener('keydown', sounds.enableAudio, true);
+    };
+  }, []);
+
+  useEffect(() => {
+    sounds.setMusicScene(musicScene, bossMusic);
+  }, [musicScene, bossMusic]);
+
+  useEffect(() => {
+    persistSave({ version: SAVE_VERSION, stats, upgrades, career, hasActiveRun, run });
+  }, [stats, upgrades, career, hasActiveRun, run]);
 
   useEffect(() => {
     const refresh = () => setCareer((current) => refreshCareerPeriods(current));
@@ -112,7 +131,8 @@ export default function App() {
     setHasActiveRun(true);
     setMuted(sounds.isMuted);
     setIsPaused(false);
-    setLastSummary(null);
+    setFailedSummary(null);
+    setRun({ ...createRun(), cave: { level: 1, event: null } });
     setIsNewRecord(false);
     setGameState('map');
   };
@@ -129,18 +149,18 @@ export default function App() {
     const collected = pendingCollections.current;
     pendingCollections.current = [];
     const baseBonus = getLevelBonus(stats.level);
+    const caveRewardMultiplier = getCaveRewardMultiplier(run.cave?.event ?? null);
+    const rewardMultiplier = activeContract.rewardMultiplier * caveRewardMultiplier;
     const bonus = {
       ...baseBonus,
-      money: Math.round(baseBonus.money * activeContract.rewardMultiplier),
-      xp: Math.round(baseBonus.xp * activeContract.rewardMultiplier),
+      money: Math.round(baseBonus.money * rewardMultiplier),
+      xp: Math.round(baseBonus.xp * rewardMultiplier),
     };
-    const unlockTypes = getLevelUnlocks(stats.level + 1);
-    setLastSummary(summary);
-    setLastBonus(bonus);
-    setNewUnlocks(unlockTypes);
+    const choices = draftPerks(run.perks, summary.bossBonus > 0);
+    setRun((current) => ({ ...current, checkpoint: { choices, picked: null, contract: activeContract.id, summary, bonus } }));
     setStats((current) => ({
       ...current,
-      money: current.money + summary.earned + bonus.money,
+      money: current.money + Math.round(summary.earned * caveRewardMultiplier) + bonus.money + (summary.earlyExtraction?.bonus ?? 0),
       totalScore: current.totalScore + summary.earned,
       combosMax: Math.max(current.combosMax, summary.maxCombo),
       dynamiteCount: current.dynamiteCount + bonus.dynamite,
@@ -156,6 +176,16 @@ export default function App() {
         weekly: { ...fresh.weekly, progress: addProgress(fresh.weekly.progress, { levels: 1 }) },
       };
     });
+    setGameState('perk_draft');
+  };
+
+  const handlePickPerk = (id: PerkId) => {
+    setRun((current) => {
+      const checkpoint = current.checkpoint;
+      if (!checkpoint || checkpoint.picked || !checkpoint.choices.includes(id)) return current;
+      return { ...current, checkpoint: { ...checkpoint, picked: id }, perks: { ...current.perks, [id]: (current.perks[id] ?? 0) + 1 } };
+    });
+    sounds.playPerkPick();
     setGameState('level_clear');
   };
 
@@ -192,8 +222,8 @@ export default function App() {
       combosMax: Math.max(stats.combosMax, summary.maxCombo),
     };
     setStats(finalStats);
-    setLastSummary(summary);
-    setLastBonus({ money: 0, xp: 0, dynamite: 0 });
+    setFailedSummary(summary);
+    setRun(createRun());
     setHasActiveRun(false);
     setCareer((current) => {
       const fresh = applyCollectionBatch(current, collected);
@@ -241,9 +271,27 @@ export default function App() {
   };
 
   const handleNextLevel = () => {
+    const level = stats.level + 1;
+    const event = rollCaveEvent(level);
+    setRun((current) => ({ ...current, checkpoint: null, cave: { level, event } }));
     setStats((current) => ({ ...current, level: current.level + 1 }));
     setMuted(sounds.isMuted);
     setIsPaused(false);
+    setGameState('map');
+  };
+
+  const handleContinue = () => {
+    setMuted(sounds.isMuted);
+    setIsPaused(false);
+    if (run.checkpoint) {
+      setActiveContract(STAGE_CONTRACTS.find(({ id }) => id === run.checkpoint?.contract) ?? STAGE_CONTRACTS[0]);
+      setGameState(run.checkpoint.picked ? 'level_clear' : 'perk_draft');
+      return;
+    }
+    if (run.cave?.level !== stats.level) {
+      const event = rollCaveEvent(stats.level);
+      setRun((current) => ({ ...current, cave: { level: stats.level, event } }));
+    }
     setGameState('map');
   };
 
@@ -307,12 +355,12 @@ export default function App() {
   const basePlan = getLevelConfig(stats.level, stats.difficulty, upgrades.pocketWatch);
   const currentPlan = {
     goal: Math.round(basePlan.goal * activeContract.goalMultiplier / 50) * 50,
-    time: Math.max(30, Math.round(basePlan.time * activeContract.timeMultiplier)),
+    time: Math.max(30, Math.round(basePlan.time * activeContract.timeMultiplier)) + (run.perks.second_wind ?? 0) * 8,
     contract: activeContract.id,
   };
   const unlockedItems = getUnlockedMinerals(Math.max(career.highestLevel, stats.level), career.specialUnlocks);
-  const currentBiome = getBiomeForLevel(stats.level);
   const activeSkin = MINER_SKIN_BY_ID[career.activeSkin] ?? MINER_SKINS[0];
+  const caveEvent = run.cave?.event ?? null;
 
   if (gameState === 'menu') {
     return (
@@ -320,8 +368,9 @@ export default function App() {
         stats={stats}
         career={career}
         hasActiveRun={hasActiveRun}
+        perks={run.perks}
         onStartGame={handleStartGame}
-        onContinue={() => { setMuted(sounds.isMuted); setIsPaused(false); setGameState('map'); }}
+        onContinue={handleContinue}
         onOpenShop={() => { setShopMode('camp'); setGameState('shop'); }}
         onOpenWardrobe={() => setGameState('wardrobe')}
         onClaimDaily={handleClaimDaily}
@@ -345,7 +394,15 @@ export default function App() {
   }
 
   if (gameState === 'map') {
-    return <ExpeditionMap stats={stats} upgrades={upgrades} onBack={() => setGameState('menu')} onLaunch={(contract) => { setActiveContract(contract); setIsPaused(false); setGameState('playing'); }} />;
+    return <ExpeditionMap stats={stats} upgrades={upgrades} caveEvent={caveEvent} perks={run.perks} onBack={() => setGameState('menu')} onLaunch={(contract) => {
+      if (run.supplyLevel !== stats.level) {
+        setRun((current) => ({ ...current, supplyLevel: stats.level }));
+        setStats((current) => ({ ...current, dynamiteCount: current.dynamiteCount + (run.perks.demolition ?? 0) }));
+      }
+      setActiveContract(contract);
+      setIsPaused(false);
+      setGameState('playing');
+    }} />;
   }
 
   if (gameState === 'playing') {
@@ -367,6 +424,8 @@ export default function App() {
           stats={stats}
           upgrades={upgrades}
           plan={currentPlan}
+          perks={run.perks}
+          caveEvent={caveEvent}
           background={currentBiome.background}
           minerSrc={activeSkin.image}
           skinId={activeSkin.id}
@@ -382,7 +441,13 @@ export default function App() {
     );
   }
 
-  if (gameState === 'level_clear' && lastSummary) {
+  if (gameState === 'perk_draft' && run.checkpoint) {
+    return <PerkDraft choices={run.checkpoint.choices} perks={run.perks} level={stats.level} bossDefeated={run.checkpoint.summary.bossBonus > 0} background={currentBiome.background} onPick={handlePickPerk} />;
+  }
+
+  if (gameState === 'level_clear' && run.checkpoint) {
+    const { summary: lastSummary, bonus: lastBonus } = run.checkpoint;
+    const newUnlocks = getLevelUnlocks(stats.level + 1);
     return (
       <div className="result-scene success-result" style={{ '--result-bg': `url(${currentBiome.background})`, '--result-accent': currentBiome.accent } as React.CSSProperties}>
         <div className="result-scene-shade" />
@@ -397,8 +462,13 @@ export default function App() {
             <div><Flame /><span>Комбо</span><strong>×{lastSummary.maxCombo}</strong></div>
             <div><Gem /><span>Редких</span><strong>{lastSummary.rareCollected}</strong></div>
           </div>
-          <div className="guild-payout"><img src={rewardChest} alt="" /><div><span>Премия по контракту ×{activeContract.rewardMultiplier.toFixed(2)}</span><strong>+${lastBonus.money} · +{lastBonus.xp} XP{lastBonus.dynamite ? ` · +${lastBonus.dynamite} TNT` : ''}</strong></div></div>
-          <div className="report-actions"><button onClick={() => { setShopMode('between-levels'); setGameState('shop'); }}>Зайти в мастерскую<ArrowRight /></button><button onClick={() => { setStats((current) => ({ ...current, level: current.level + 1 })); setGameState('map'); }}>К карте пластов</button></div>
+          <div className="guild-payout"><img src={rewardChest} alt="" /><div><span>Премия по контракту ×{(activeContract.rewardMultiplier * getCaveRewardMultiplier(caveEvent)).toFixed(2)}</span><strong>+${lastBonus.money} · +{lastBonus.xp} XP{lastBonus.dynamite ? ` · +${lastBonus.dynamite} TNT` : ''}</strong></div></div>
+          {lastSummary.bossBonus > 0 && <div className="extraction-report"><Trophy size={16} /><span>Жила-исполин повержена</span><strong>+${lastSummary.bossBonus.toLocaleString()}</strong></div>}
+          {caveEvent === 'darkness' && <div className="extraction-report"><Sparkles size={16} /><span>Надбавка за добычу в темноте</span><strong>+${Math.round(lastSummary.earned * (getCaveRewardMultiplier(caveEvent) - 1)).toLocaleString()}</strong></div>}
+          {lastSummary.earlyExtraction && (
+            <div className="extraction-report"><Clock3 size={16} /><span>Премия за досрочный подъём · {lastSummary.earlyExtraction.seconds} с</span><strong>+${lastSummary.earlyExtraction.bonus.toLocaleString()}</strong></div>
+          )}
+          <div className="report-actions"><button onClick={() => { setShopMode('between-levels'); setGameState('shop'); }}>Зайти в мастерскую<ArrowRight /></button><button onClick={handleNextLevel}>К карте пластов</button></div>
         </main>
         {newUnlocks.length > 0 && (
           <aside className="new-discoveries"><span><Sparkles />Новые образцы</span>{newUnlocks.map((type) => { const item = MINERAL_BY_TYPE[type as keyof typeof MINERAL_BY_TYPE]; return <div key={type} style={{ '--discovery-color': item.color } as React.CSSProperties}><MineralSprite item={item} /><span><strong>{item.name}</strong><small>{item.description}</small></span><em>${item.value}</em></div>; })}</aside>
@@ -411,6 +481,7 @@ export default function App() {
     return <Shop stats={stats} upgrades={upgrades} onPurchaseUpgrade={handlePurchaseUpgrade} onBuyDynamite={handleBuyDynamite} mode={shopMode} onExit={handleExitShop} nextLevelGoal={shopMode === 'between-levels' ? getLevelConfig(stats.level + 1, stats.difficulty, upgrades.pocketWatch).goal : undefined} />;
   }
 
+  const lastSummary = failedSummary;
   const missing = Math.max(0, currentPlan.goal - (lastSummary?.earned ?? 0));
   return (
     <div className="result-scene failed-result" style={{ '--result-bg': `url(${currentBiome.background})` } as React.CSSProperties}>

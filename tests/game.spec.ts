@@ -132,6 +132,7 @@ test('legacy v2 без полей скинов мигрирует в classic б�
     const key = 'aurum_depths_save_v2';
     const save = JSON.parse(localStorage.getItem(key) ?? '{}');
     save.stats.money = 4321;
+    save.version = 2;
     delete save.career.unlockedSkins;
     delete save.career.activeSkin;
     localStorage.setItem(key, JSON.stringify(save));

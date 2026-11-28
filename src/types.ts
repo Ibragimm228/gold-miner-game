@@ -4,6 +4,10 @@ export const MINER_SKIN_IDS = ['classic', 'engineer', 'polar', 'keeper'] as cons
 
 export type MinerSkinId = typeof MINER_SKIN_IDS[number];
 
+export type PerkId = 'magnet' | 'greed' | 'demolition' | 'jeweler' | 'second_wind' | 'chain' | 'fast_winch' | 'lucky_bag' | 'hunter' | 'archaeologist' | 'steel_nerves' | 'double_hook';
+export type RunPerks = Partial<Record<PerkId, number>>;
+export type CaveEventId = 'gold_rush' | 'rockfall' | 'darkness' | 'tremors' | 'resonance';
+
 export type ItemType =
   | 'gold_small'
   | 'gold_medium'
@@ -73,6 +77,9 @@ export interface MineItem {
   variant?: 'coin' | 'gem';
   alertTimer?: number;
   fuseTime?: number;
+  fallSpeed?: number;
+  fallTarget?: number;
+  excludeFromFinds?: boolean;
 }
 
 export interface PlayerStats {
@@ -158,18 +165,33 @@ export interface CareerProfile {
   weekly: MissionPeriod;
 }
 
-export interface CollectionEvent {
+export type CollectionEvent = { value: number; combo?: number } | {
   type: ItemType;
   value: number;
   rare: boolean;
   combo: number;
-}
+};
 
 export interface LevelSummary {
   earned: number;
   maxCombo: number;
   itemsCollected: number;
   rareCollected: number;
+  earlyExtraction: { seconds: number; bonus: number } | null;
+  bossBonus: number;
+}
+
+export interface RunProgress {
+  perks: RunPerks;
+  cave: { level: number; event: CaveEventId | null } | null;
+  supplyLevel: number;
+  checkpoint: {
+    choices: PerkId[];
+    picked: PerkId | null;
+    contract: 'extraction' | 'rich_vein' | 'rush';
+    summary: LevelSummary;
+    bonus: Reward;
+  } | null;
 }
 
 export interface SaveData {
@@ -178,4 +200,5 @@ export interface SaveData {
   upgrades: UpgradeState;
   career: CareerProfile;
   hasActiveRun: boolean;
+  run: RunProgress;
 }
