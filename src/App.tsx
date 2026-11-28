@@ -12,7 +12,7 @@ import { CareerProfile, CollectionEvent, Difficulty, LevelSummary, MinerSkinId, 
 import { createRun, getDayKey, getPreviousDayKey, loadSave, persistSave, refreshCareerPeriods, SAVE_VERSION } from './storage';
 import { sounds } from './utils/audio';
 import rewardChest from './assets/game/reward-chest.webp';
-import { STAGE_CONTRACTS, StageContract, getBiomeForLevel, getCaveRewardMultiplier, rollCaveEvent } from './worldData';
+import { STAGE_CONTRACTS, StageContract, getBiomeForLevel, getCaveRewardMultiplier, isBossLevel, rollCaveEvent } from './worldData';
 import { draftPerks } from './perkData';
 import { FAILURE_SALVAGE_RATE } from './balance';
 import { MINER_SKIN_BY_ID, MINER_SKINS } from './skins';
@@ -75,6 +75,22 @@ export default function App() {
   const claimLocks = useRef(new Set<string>());
   const purchaseLock = useRef(false);
   const pendingCollections = useRef<CollectionEvent[]>([]);
+  const currentBiome = getBiomeForLevel(stats.level);
+  const musicScene = gameState === 'playing' ? currentBiome.id : 'camp';
+  const bossMusic = gameState === 'playing' && isBossLevel(stats.level);
+
+  useEffect(() => {
+    window.addEventListener('pointerup', sounds.enableAudio, true);
+    window.addEventListener('keydown', sounds.enableAudio, true);
+    return () => {
+      window.removeEventListener('pointerup', sounds.enableAudio, true);
+      window.removeEventListener('keydown', sounds.enableAudio, true);
+    };
+  }, []);
+
+  useEffect(() => {
+    sounds.setMusicScene(musicScene, bossMusic);
+  }, [musicScene, bossMusic]);
 
   useEffect(() => {
     persistSave({ version: SAVE_VERSION, stats, upgrades, career, hasActiveRun, run });
@@ -167,7 +183,7 @@ export default function App() {
       if (!checkpoint || checkpoint.picked || !checkpoint.choices.includes(id)) return current;
       return { ...current, checkpoint: { ...checkpoint, picked: id }, perks: { ...current.perks, [id]: (current.perks[id] ?? 0) + 1 } };
     });
-    sounds.playPurchase();
+    sounds.playPerkPick();
     setGameState('level_clear');
   };
 
@@ -341,7 +357,6 @@ export default function App() {
     contract: activeContract.id,
   };
   const unlockedItems = getUnlockedMinerals(Math.max(career.highestLevel, stats.level), career.specialUnlocks);
-  const currentBiome = getBiomeForLevel(stats.level);
   const activeSkin = MINER_SKIN_BY_ID[career.activeSkin] ?? MINER_SKINS[0];
   const caveEvent = run.cave?.event ?? null;
 
@@ -351,6 +366,7 @@ export default function App() {
         stats={stats}
         career={career}
         hasActiveRun={hasActiveRun}
+        perks={run.perks}
         onStartGame={handleStartGame}
         onContinue={handleContinue}
         onOpenShop={() => { setShopMode('camp'); setGameState('shop'); }}

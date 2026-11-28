@@ -22,6 +22,7 @@ export function launchHook(g: GameState) {
     g.hookState = 'shooting';
     g.minerState = 'throwing';
     g.minerAnimTimer = 10;
+    sounds.playClawOpen();
     sounds.playWhoosh();
   }
 }
@@ -149,16 +150,18 @@ export function updatePhysics(g: GameState, upgrades: UpgradeState, events: Phys
       g.hookState = 'reeling';
       g.minerState = 'reeling_empty';
       if (threat.kind === 'bat') {
-        sounds.playClank();
+        sounds.playBatKnockback();
         g.screenShake = Math.max(g.screenShake, 4);
         createSparks(g, g.hookX, g.hookY, '#ceadfc', 9);
       } else if (threat.kind === 'gas') {
         threat.active = false;
+        sounds.playGasIgnite();
         blastArea(g, x, y, 80, 8);
       } else {
-        sounds.playClank();
         threat.flash = 32;
         threat.hits++;
+        if (threat.hits < 3) sounds.playBossHit();
+        else sounds.playBossDefeat();
         g.hitStopFrames = 4;
         g.screenShake = Math.max(g.screenShake, 6);
         createSparks(g, x, y, '#ffca65', 24);
@@ -174,7 +177,7 @@ export function updatePhysics(g: GameState, upgrades: UpgradeState, events: Phys
       }
     } else if (target) {
       const { item } = target;
-      sounds.playClank();
+      sounds.playClawClose();
       g.hookState = 'reeling';
       if (item.type === 'dynamite_barrel') {
         item.fuseTime = 42;
@@ -335,8 +338,6 @@ function findExtraItem(g: GameState, main: MineItem) {
 }
 
 function blastArea(g: GameState, x: number, y: number, radius: number, shake: number) {
-  sounds.playExplosion();
-
   g.screenShake = Math.max(g.screenShake, shake);
   createExplosionParticles(g, x, y);
 
@@ -356,6 +357,7 @@ function blastArea(g: GameState, x: number, y: number, radius: number, shake: nu
 
 function triggerTNTExplosion(g: GameState, barrel: MineItem, events: PhysicsEvents) {
   barrel.isBlownUp = true;
+  sounds.playExplosion();
   blastArea(g, barrel.x, barrel.y, 125, 12);
   const cash = (g.perks.demolition ?? 0) * 100;
   payDirect(g, events, barrel.x, barrel.y, cash ? `БАБАХ! +$${cash}` : 'БАБАХ!', cash);

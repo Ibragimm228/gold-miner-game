@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, BookOpen, ChevronRight, Coins, Crown, HelpCircle, Map, Medal, Play, ScrollText, ShieldAlert, Shirt, Trophy, Volume2, VolumeX, Wrench } from 'lucide-react';
+import { ArrowLeft, BookOpen, ChevronRight, Coins, Crown, HelpCircle, Map, Medal, Music2, Play, ScrollText, ShieldAlert, Shirt, Trophy, Volume2, VolumeX, Wrench } from 'lucide-react';
 import campBackground from '../assets/game/camp-menu.webp';
 import rewardChest from '../assets/game/reward-chest.webp';
 import { getRank, getUnlockedMinerals } from '../gameData';
 import { MINER_SKIN_BY_ID } from '../skins';
-import { CareerProfile, Difficulty, PlayerStats } from '../types';
+import { CareerProfile, Difficulty, PlayerStats, RunPerks } from '../types';
+import { PERKS, PERK_COLORS } from '../perkData';
 import { sounds } from '../utils/audio';
 import { ProgressHub } from './ProgressHub';
 import { CollectionGrid } from './CollectionGrid';
@@ -13,6 +14,7 @@ interface MainMenuProps {
   stats: PlayerStats;
   career: CareerProfile;
   hasActiveRun: boolean;
+  perks: RunPerks;
   onStartGame: (difficulty: Difficulty) => void;
   onContinue: () => void;
   onOpenShop: () => void;
@@ -38,15 +40,20 @@ const difficulties: { id: Difficulty; label: string; depth: string; danger: numb
   { id: 'crazy', label: 'Чёрная шахта', depth: '50 сек.', danger: 4 },
 ];
 
-export function MainMenu({ stats, career, hasActiveRun, onStartGame, onContinue, onOpenShop, onOpenWardrobe, onClaimDaily, onClaimMission, onClaimWeekly }: MainMenuProps) {
+export function MainMenu({ stats, career, hasActiveRun, perks, onStartGame, onContinue, onOpenShop, onOpenWardrobe, onClaimDaily, onClaimMission, onClaimWeekly }: MainMenuProps) {
   const [difficulty, setDifficulty] = useState<Difficulty>(stats.difficulty);
   const [muted, setMuted] = useState(sounds.isMuted);
+  const [musicMuted, setMusicMuted] = useState(sounds.musicMuted);
+  const [effectsMuted, setEffectsMuted] = useState(sounds.effectsMuted);
   const [view, setView] = useState<CampView>('camp');
   const [showRules, setShowRules] = useState(false);
   const [highScores, setHighScores] = useState<HighScore[]>([]);
   const rank = getRank(career.xp);
   const unlocked = getUnlockedMinerals(career.highestLevel, career.specialUnlocks);
   const activeSkinName = MINER_SKIN_BY_ID[career.activeSkin].name;
+  const activePerks = PERKS.filter(({ id }) => perks[id]);
+  const best = highScores[0];
+  const bestRun = hasActiveRun && stats.totalScore > (best?.score ?? 0) ? { score: stats.totalScore, level: stats.level } : best;
 
   useEffect(() => {
     try {
@@ -66,6 +73,7 @@ export function MainMenu({ stats, career, hasActiveRun, onStartGame, onContinue,
   return (
     <div className="camp-screen" style={{ '--camp-image': `url(${campBackground})` } as React.CSSProperties}>
       <div className="camp-vignette" />
+      <div className="camp-embers" aria-hidden="true" />
       <header className="camp-topbar">
         <button className="game-logo" onClick={() => setView('camp')} aria-label="Вернуться в лагерь">
           <span className="logo-pick">A</span>
@@ -107,7 +115,23 @@ export function MainMenu({ stats, career, hasActiveRun, onStartGame, onContinue,
             <div className="camp-ledger">
               <Trophy size={17} />
               <span>Лучший рейд</span>
-              <strong>{highScores[0] ? `$${highScores[0].score.toLocaleString()} · пласт ${highScores[0].level}` : 'Записей пока нет'}</strong>
+              <strong>{bestRun ? `$${bestRun.score.toLocaleString()} · пласт ${bestRun.level}` : 'Записей пока нет'}</strong>
+            </div>
+            {hasActiveRun && (
+              <section className="camp-run" aria-label="Текущая экспедиция">
+                <div><strong>Текущая экспедиция</strong><span>Пласт {stats.level} · ${stats.totalScore.toLocaleString()} · комбо ×{stats.combosMax}</span></div>
+                <ul aria-label="Навыки экспедиции">
+                  {activePerks.length === 0 && <li>Навыков пока нет</li>}
+                  {activePerks.map((perk) => <li key={perk.id} style={{ color: PERK_COLORS[perk.rarity] }} title={perk.description}><span aria-hidden="true">{perk.symbol}</span> {perk.name} · {perks[perk.id]}</li>)}
+                </ul>
+              </section>
+            )}
+            <div className="camp-audio" aria-label="Настройки звука">
+              <button type="button" aria-pressed={!musicMuted} onClick={() => setMusicMuted(sounds.toggleMusic())}><Music2 size={14} />Музыка</button>
+              <button type="button" aria-pressed={!effectsMuted} onClick={() => {
+                setEffectsMuted(sounds.toggleEffects());
+                sounds.playGold();
+              }}><Volume2 size={14} />Эффекты</button>
             </div>
           </section>
 

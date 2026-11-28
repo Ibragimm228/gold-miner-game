@@ -1,4 +1,5 @@
 import { MINERAL_BY_TYPE } from '../gameData';
+import { sounds } from '../utils/audio';
 import type { MineItem } from '../types';
 import { getBiomeForLevel, isBossLevel } from '../worldData';
 import { addEffect, createSparks } from './effects';
@@ -74,7 +75,10 @@ export function updateCave(g: GameState) {
   g.caveFrame++;
   for (const threat of g.threats) threat.flash = Math.max(0, threat.flash - 1);
   if (g.caveEvent === 'rockfall') {
-    if (g.caveFrame % 720 === 0) for (let index = 0; index < 3; index++) dropRock(g, index);
+    if (g.caveFrame % 720 === 0) {
+      sounds.playRockfall();
+      for (let index = 0; index < 3; index++) dropRock(g, index);
+    }
     for (const item of g.items) updateFallingRock(g, item);
   } else if (g.caveEvent === 'tremors') {
     const period = g.caveFrame % 660;
