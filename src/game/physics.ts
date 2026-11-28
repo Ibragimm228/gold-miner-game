@@ -251,6 +251,9 @@ export function updatePhysics(g: GameState, upgrades: UpgradeState, events: Phys
       g.hookState = 'swinging';
 
       if (g.attachedItem) {
+        if (g.tempStrengthPulls > 0 && (g.attachedItem.type !== 'bag' || (g.extraItem && g.extraItem.type !== 'bag'))) {
+          g.tempStrengthPulls -= 1;
+        }
         collectItem(g, g.attachedItem, upgrades, events);
         g.attachedItem = null;
         if (g.extraItem) {
@@ -536,8 +539,6 @@ function collectItem(g: GameState, item: MineItem, upgrades: UpgradeState, event
   g.payoutTier = rarity;
   g.payoutFlash = rarity ? 12 : 8;
   createSparks(g, g.minerX, g.minerY - 10, sparkColor, rarity ? 27 : 17);
-
-  if (g.tempStrengthPulls > 0 && item.type !== 'bag') g.tempStrengthPulls -= 1;
 
   if (isTrash) {
     g.minerState = 'crying';

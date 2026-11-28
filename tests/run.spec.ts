@@ -197,3 +197,29 @@ test('выплата взрывника не считается находкой
   expect(career.weekly.progress).toMatchObject(progress);
   expect(career.discovered).not.toContain('dynamite_barrel');
 });
+
+test('двойной крюк расходует один заряд силы за подъём и сохраняет заряд из мешка', async ({ page }) => {
+  await seedStage(page, 2);
+  await launch(page);
+  for (const lift of [
+    { cargo: ['gold_small', 'gold_small'], before: 2, after: 1 },
+    { cargo: ['bag', 'gold_small'], before: 0, after: 2 },
+    { cargo: ['gold_small', 'bag'], before: 1, after: 2 },
+  ] as const) {
+    await page.evaluate(({ cargo, before }) => {
+      const g = (window as DebugWindow).__AURUM_DEBUG_STATE__!;
+      Math.random = () => 0.7;
+      const items = cargo.map((type, i) => ({
+        id: `cargo-${i}`, type, x: 0, y: 0, radius: 8, weight: 1, value: 0, color: '#ffcc65', isCollected: true, isBlownUp: false,
+      }));
+      g.tempStrengthPulls = before;
+      g.hookState = 'reeling';
+      g.hookLength = g.minHookLength;
+      [g.attachedItem, g.extraItem] = items;
+    }, lift);
+    await expect.poll(() => page.evaluate(() => {
+      const g = (window as DebugWindow).__AURUM_DEBUG_STATE__!;
+      return g.attachedItem ? null : g.tempStrengthPulls;
+    })).toBe(lift.after);
+  }
+});
