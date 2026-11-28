@@ -79,6 +79,7 @@ export interface MineItem {
   fuseTime?: number;
   fallSpeed?: number;
   fallTarget?: number;
+  earningsOnly?: boolean;
 }
 
 export interface PlayerStats {
@@ -164,12 +165,12 @@ export interface CareerProfile {
   weekly: MissionPeriod;
 }
 
-export interface CollectionEvent {
+export type CollectionEvent = { value: number } | {
   type: ItemType;
   value: number;
   rare: boolean;
   combo: number;
-}
+};
 
 export interface LevelSummary {
   earned: number;

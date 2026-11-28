@@ -167,12 +167,14 @@ export function updatePhysics(g: GameState, upgrades: UpgradeState, events: Phys
         createSparks(g, x, y, '#ffca65', 24);
         const { radius, weight, color } = MINERAL_BY_TYPE.gold_medium;
         g.attachedItem = { id: `boss-chunk-${threat.hits}`, type: 'gold_medium', x, y, radius, weight, color, value: 350, isCollected: true, isBlownUp: false };
+        g.attachedItem.earningsOnly = true;
         g.minerState = 'reeling_light';
         if (threat.hits >= 3) {
           threat.active = false;
           const bonus = Math.max(1500, Math.round(g.levelGoal * 0.25));
           g.bossBonus = bonus;
           payDirect(g, events, x, y, `ЖИЛА РАСКОЛОТА · +$${bonus}`, bonus);
+          events.onCollection({ value: bonus });
         }
       }
     } else if (target) {
@@ -498,12 +500,16 @@ function collectItem(g: GameState, item: MineItem, upgrades: UpgradeState, event
 
   const finalVal = Math.floor(scoreEarned * multiplier);
   g.moneyEarnedThisLevel += finalVal;
-  g.itemsCollected += 1;
   const rarity = getRareTier(item);
   const rare = rarity !== null;
-  if (rare) g.rareCollected += 1;
   events.setScore(g.moneyEarnedThisLevel);
-  events.onCollection({ type: item.type, value: finalVal, rare, combo: g.currentCombo });
+  if (item.earningsOnly) {
+    events.onCollection({ value: finalVal });
+  } else {
+    g.itemsCollected += 1;
+    if (rare) g.rareCollected += 1;
+    events.onCollection({ type: item.type, value: finalVal, rare, combo: g.currentCombo });
+  }
 
   let floatingText = finalVal > 0 ? `+$${finalVal}` : 'ПУСТО';
   let textColor = '#4ade80';

@@ -37,12 +37,14 @@ const applyCollectionBatch = (career: CareerProfile, events: CollectionEvent[]):
   const fresh = refreshCareerPeriods(career);
   const progress = events.reduce<MissionMetrics>((total, event) => addProgress(total, {
     earnings: event.value,
-    items: 1,
-    rareItems: event.rare ? 1 : 0,
-    bestCombo: event.combo,
+    items: 'type' in event ? 1 : 0,
+    rareItems: 'type' in event && event.rare ? 1 : 0,
+    bestCombo: 'type' in event ? event.combo : 0,
   }), { earnings: 0, items: 0, rareItems: 0, levels: 0, bestCombo: 0 });
   const discovered = new Set(fresh.discovered);
-  events.forEach((event) => discovered.add(event.type));
+  events.forEach((event) => {
+    if ('type' in event) discovered.add(event.type);
+  });
   return {
     ...fresh,
     totalMined: fresh.totalMined + progress.earnings,

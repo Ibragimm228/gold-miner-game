@@ -123,8 +123,13 @@ test('жила отмечена на карте, выдерживает два �
       return { hits: boss.hits, active: boss.active, swinging: g.hookState === 'swinging' };
     })).toEqual({ hits: hit, active: hit < 3, swinging: true });
   }
-  const bonus = await page.evaluate(() => (window as DebugWindow).__AURUM_DEBUG_STATE__!.bossBonus);
+  const { bossBonus: bonus, moneyEarnedThisLevel: bossEarnings, itemsCollected } = await page.evaluate(() => {
+    const { bossBonus, moneyEarnedThisLevel, itemsCollected } = (window as DebugWindow).__AURUM_DEBUG_STATE__!;
+    return { bossBonus, moneyEarnedThisLevel, itemsCollected };
+  });
   expect(bonus).toBeGreaterThanOrEqual(1500);
+  expect(bossEarnings).toBeGreaterThan(bonus);
+  expect(itemsCollected).toBe(0);
   await page.evaluate(() => {
     const g = (window as DebugWindow).__AURUM_DEBUG_STATE__!;
     g.moneyEarnedThisLevel = g.levelGoal;
@@ -133,7 +138,10 @@ test('жила отмечена на карте, выдерживает два �
   });
   await page.getByRole('button', { name: /Подняться наверх/ }).click();
   await expect(page.locator('.perk-card[data-rarity=rare]').first()).toBeVisible();
-  expect((await readSave(page)).run.checkpoint?.summary.bossBonus).toBe(bonus);
+  const save = await readSave(page);
+  expect(save.run.checkpoint?.summary.bossBonus).toBe(bonus);
+  expect(save.career.daily.progress).toMatchObject({ earnings: bossEarnings, items: 1 });
+  expect(save.career.weekly.progress).toMatchObject({ earnings: bossEarnings, items: 1 });
 });
 
 test('газ взрывает только ближнюю добычу, а камни обвала приземляются', async ({ page }) => {
