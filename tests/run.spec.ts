@@ -14,10 +14,11 @@ async function launch(page: Page) {
   await page.locator('.level-intro').click();
 }
 
-async function seedStage(page: Page, level: number, event: NonNullable<SaveData['run']['cave']>['event'] = null) {
+async function seedStage(page: Page, level: number, event: NonNullable<SaveData['run']['cave']>['event'] = null, geologistBook = 0) {
   await page.goto('/');
   const save = await readSave(page);
   save.stats.level = level;
+  save.upgrades.geologistBook = geologistBook;
   save.hasActiveRun = true;
   save.run.cave = { level, event };
   await page.evaluate(({ key, save }) => localStorage.setItem(key, JSON.stringify(save)), { key: saveKey, save });
@@ -221,5 +222,24 @@ test('двойной крюк расходует один заряд силы з
       const g = (window as DebugWindow).__AURUM_DEBUG_STATE__!;
       return g.attachedItem ? null : g.tempStrengthPulls;
     })).toBe(lift.after);
+  }
+});
+
+test('цены обвала учитывают глубину и справочник геолога как на основном поле', async ({ page }) => {
+  await seedStage(page, 7, 'rockfall', 1);
+  await launch(page);
+  for (const [type, random, price] of [['gold_small', 0, 83], ['stone_small', 0.8, 44]] as const) {
+    const fieldPrice = await page.evaluate(({ type, random }) => {
+      const g = (window as DebugWindow).__AURUM_DEBUG_STATE__!;
+      Math.random = () => random;
+      g.items = g.items.filter(({ id }) => !id.startsWith('rockfall-'));
+      g.caveFrame = 719;
+      return g.items.find((item) => item.type === type)?.value;
+    }, { type, random });
+    expect(fieldPrice).toBe(price);
+    await expect.poll(() => page.evaluate((type) => {
+      const g = (window as DebugWindow).__AURUM_DEBUG_STATE__!;
+      return g.items.filter((item) => item.id.startsWith('rockfall-') && item.type === type).map(({ value }) => value);
+    }, type)).toEqual([price, price, price]);
   }
 });

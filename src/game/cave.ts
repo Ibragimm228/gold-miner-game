@@ -1,8 +1,8 @@
-import { MINERAL_BY_TYPE } from '../gameData';
 import { sounds } from '../utils/audio';
-import type { MineItem } from '../types';
+import type { MineItem, UpgradeState } from '../types';
 import { getBiomeForLevel, isBossLevel } from '../worldData';
 import { addEffect, createSparks } from './effects';
+import { getItemSpec } from './levelGen';
 import type { GameState } from './state';
 
 type ThreatKind = 'bat' | 'gas' | 'boss';
@@ -46,12 +46,11 @@ export function goldRushActive(g: GameState) {
 
 export const resonanceWave = (g: GameState) => (1 + Math.sin(g.caveFrame / 36)) / 2;
 
-function dropRock(g: GameState, index: number) {
+function dropRock(g: GameState, index: number, level: number, upgrades: UpgradeState) {
   const type = Math.random() < 0.45 ? 'gold_small' : 'stone_small';
-  const { radius, weight, value, color } = MINERAL_BY_TYPE[type];
   const x = g.width * (0.12 + 0.76 * Math.random());
   g.items.push({
-    id: `rockfall-${g.caveFrame}-${index}`, x, y: g.height * 0.2, radius, weight, value, color, type,
+    id: `rockfall-${g.caveFrame}-${index}`, x, y: g.height * 0.2, type, ...getItemSpec(type, level, upgrades),
     isCollected: false, isBlownUp: false, fallSpeed: 1 + index,
     fallTarget: g.height * (0.57 + 0.3 * Math.random()),
   });
@@ -71,13 +70,13 @@ function updateFallingRock(g: GameState, item: MineItem) {
   createSparks(g, item.x, item.y + item.radius, '#a58a71', 6);
 }
 
-export function updateCave(g: GameState) {
+export function updateCave(g: GameState, level: number, upgrades: UpgradeState) {
   g.caveFrame++;
   for (const threat of g.threats) threat.flash = Math.max(0, threat.flash - 1);
   if (g.caveEvent === 'rockfall') {
     if (g.caveFrame % 720 === 0) {
       sounds.playRockfall();
-      for (let index = 0; index < 3; index++) dropRock(g, index);
+      for (let index = 0; index < 3; index++) dropRock(g, index, level, upgrades);
     }
     for (const item of g.items) updateFallingRock(g, item);
   } else if (g.caveEvent === 'tremors') {

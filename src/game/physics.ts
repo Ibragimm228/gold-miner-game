@@ -41,11 +41,11 @@ export function throwDynamite(g: GameState, dynamiteCount: number, onDecreaseDyn
   }
 }
 
-export function updatePhysics(g: GameState, upgrades: UpgradeState, events: PhysicsEvents, levelStarted = true) {
+export function updatePhysics(g: GameState, upgrades: UpgradeState, events: PhysicsEvents, level: number, levelStarted = true) {
   g.frame++;
   g.screenShake = Math.max(0, g.screenShake - 0.5);
   g.payoutFlash = Math.max(0, g.payoutFlash - 1);
-  if (levelStarted) updateCave(g);
+  if (levelStarted) updateCave(g, level, upgrades);
   if (g.hitStopFrames > 0) {
     g.hitStopFrames--;
     return;

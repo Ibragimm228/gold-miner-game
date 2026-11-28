@@ -262,7 +262,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       accumulator += Math.min(50, timestamp - previousTime);
       previousTime = timestamp;
       while (accumulator >= 1000 / 60) {
-        updatePhysics(game, upgrades, events, !introRef.current);
+        updatePhysics(game, upgrades, events, stats.level, !introRef.current);
         accumulator -= 1000 / 60;
       }
       const ready = hasBlastTarget(game);
@@ -281,7 +281,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
       resizeObserver.disconnect();
       window.removeEventListener('resize', resizeCanvas);
     };
-  }, [isPaused, stats.dynamiteCount, upgrades]);
+  }, [isPaused, stats.dynamiteCount, stats.level, upgrades]);
 
   const progress = Math.min(100, currentScore / Math.max(1, plan.goal) * 100);
 

@@ -12,6 +12,25 @@ const BIOME_EXTRA_ITEMS: Record<BiomeId, readonly ItemType[]> = {
   ancient_depths: ['treasure_chest', 'alien_artifact', 'crown', 'star_fragment'],
 };
 
+export function getItemSpec(type: ItemType, level: number, upgrades: UpgradeState) {
+  const definition = MINERAL_BY_TYPE[type];
+  const depthMultiplier = definition.category === 'obstacle' ? 1 : 1 + Math.floor((level - 1) / 5) * 0.18;
+  let value = definition.value * depthMultiplier;
+  if ((type === 'stone_small' || type === 'stone_large') && upgrades.geologistBook > 0) {
+    value *= 1 + UPGRADE_BALANCE.geologistBook.effectPerLevel;
+  }
+  if (definition.category === 'gem') {
+    value *= 1 + upgrades.diamondPolish * UPGRADE_BALANCE.diamondPolish.effectPerLevel;
+  }
+  return {
+    radius: definition.radius,
+    value: Math.round(value),
+    weight: definition.weight,
+    color: definition.color,
+    label: definition.name,
+  };
+}
+
 export function generateItems(
   level: number,
   difficulty: Difficulty,
@@ -35,25 +54,6 @@ export function generateItems(
       const dist = Math.sqrt(dx * dx + dy * dy);
       return dist < item.radius + r + 7;
     });
-  };
-
-  const createItemSpec = (type: ItemType) => {
-    const definition = MINERAL_BY_TYPE[type];
-    const depthMultiplier = definition.category === 'obstacle' ? 1 : 1 + Math.floor((level - 1) / 5) * 0.18;
-    let value = definition.value * depthMultiplier;
-    if ((type === 'stone_small' || type === 'stone_large') && upgrades.geologistBook > 0) {
-      value *= 1 + UPGRADE_BALANCE.geologistBook.effectPerLevel;
-    }
-    if (definition.category === 'gem') {
-      value *= 1 + upgrades.diamondPolish * UPGRADE_BALANCE.diamondPolish.effectPerLevel;
-    }
-    return {
-      radius: definition.radius,
-      value: Math.round(value),
-      weight: definition.weight,
-      color: definition.color,
-      label: definition.name,
-    };
   };
 
   const counts: Partial<Record<ItemType, number>> = {
@@ -142,14 +142,14 @@ export function generateItems(
     .filter((item) => item.category !== 'obstacle' && item.category !== 'special')
     .sort((left, right) => right.value - left.value);
   let estimatedValue = spawnList.reduce((sum, type) =>
-    sum + (MINERAL_BY_TYPE[type].category === 'obstacle' ? 0 : createItemSpec(type).value), 0);
+    sum + (MINERAL_BY_TYPE[type].category === 'obstacle' ? 0 : getItemSpec(type, level, upgrades).value), 0);
   let safety = 0;
   const supplyTarget = plan.goal * getFieldSupplyMultiplier(difficulty, level);
   while (estimatedValue < supplyTarget && spawnList.length < 46 && valuablePool.length > 0 && safety < 46) {
     const windowSize = Math.min(6, valuablePool.length);
     const choice = valuablePool[Math.floor(Math.random() * windowSize)].type;
     spawnList.push(choice);
-    estimatedValue += createItemSpec(choice).value;
+    estimatedValue += getItemSpec(choice, level, upgrades).value;
     safety++;
   }
 
@@ -159,7 +159,7 @@ export function generateItems(
   }
 
   spawnList.forEach((type) => {
-    const spec = createItemSpec(type);
+    const spec = getItemSpec(type, level, upgrades);
     let attempts = 0;
     let placed = false;
 
