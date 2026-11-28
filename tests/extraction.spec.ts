@@ -79,3 +79,24 @@ for (const hitsQuota of [true, false]) {
     await expect(page.locator('.extraction-report')).toHaveCount(0);
   });
 }
+
+test('пробел нажимает кнопку досрочного подъёма, если она в фокусе', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Новая экспедиция/ }).click();
+  await page.getByRole('button', { name: /Начать спуск/ }).click();
+  await page.locator('.level-intro').click();
+  await page.evaluate((goal) => {
+    const game = (window as Window & { __AURUM_DEBUG_STATE__?: GameState }).__AURUM_DEBUG_STATE__!;
+    const gold = game.items.find(({ type }) => type === 'gold_small')!;
+    game.moneyEarnedThisLevel = goal - gold.value;
+    game.hookState = 'reeling';
+    game.hookLength = game.minHookLength;
+    game.attachedItem = gold;
+    gold.isCollected = true;
+  }, plan.goal);
+  const extract = page.getByRole('button', { name: /Подняться наверх/ });
+  await extract.focus();
+  await expect(extract).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(page.locator('.perk-card')).toHaveCount(3);
+});

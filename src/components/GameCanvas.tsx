@@ -171,7 +171,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (isPaused) return;
+      if (isPaused || e.defaultPrevented || (e.target instanceof Element && e.target.closest(
+        'button, a[href], input, select, textarea, summary, [role="button"], [contenteditable]:not([contenteditable="false"])',
+      ))) return;
 
       if (e.code === 'Space' || e.code === 'ArrowDown') {
         e.preventDefault();
