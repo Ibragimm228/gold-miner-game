@@ -1,0 +1,453 @@
+import type { CollectionEvent, MineItem, UpgradeState } from '../types';
+import { sounds } from '../utils/audio';
+import { MINERAL_BY_TYPE } from '../gameData';
+import { COMBO_MULTIPLIERS, UPGRADE_BALANCE } from '../balance';
+import { createExplosionParticles, createSparks, updateEffects } from './effects';
+import type { GameState } from './state';
+
+export interface PhysicsEvents {
+  addDynamite: () => void;
+  changeTime: (seconds: number) => void;
+  showMysteryAlert: (message: string, milliseconds: number) => void;
+  setCombo: (combo: number) => void;
+  setScore: (score: number) => void;
+  onCollection: (event: CollectionEvent) => void;
+}
+
+export function launchHook(g: GameState) {
+  if (g.hookState === 'swinging') {
+    g.hookState = 'shooting';
+    g.minerState = 'throwing';
+    g.minerAnimTimer = 10;
+    sounds.playWhoosh();
+  }
+}
+
+export function throwDynamite(g: GameState, dynamiteCount: number, onDecreaseDynamite: () => void) {
+  if (dynamiteCount > 0 && g.hookState === 'reeling' && g.attachedItem && !g.dynamiteThrown) {
+    g.dynamiteThrown = true;
+    g.dynamiteProgress = 0;
+    g.dynamiteTarget = g.attachedItem;
+    onDecreaseDynamite();
+    sounds.playTick();
+  }
+}
+
+export function updatePhysics(g: GameState, upgrades: UpgradeState, events: PhysicsEvents) {
+
+  if (g.screenShake > 0) {
+    g.screenShake -= 0.5;
+  }
+
+  if (g.minerAnimTimer > 0) {
+    g.minerAnimTimer--;
+  } else if (g.minerState === 'cheering' || g.minerState === 'crying' || g.minerState === 'throwing') {
+    g.minerState = 'idle';
+  }
+
+  if (g.minerState === 'reeling_heavy') {
+    g.sweatTimer += 0.05;
+  }
+
+  g.items.forEach((item) => {
+    if (item.isCollected || item.isBlownUp) return;
+
+    if (item.type === 'pig' && item.vx !== undefined) {
+      item.motionPhase = (item.motionPhase ?? 0) + 0.16;
+      const distanceToHook = Math.hypot(item.x - g.hookX, item.y - g.hookY);
+      if (g.hookState === 'shooting' && distanceToHook < 105) item.alertTimer = 42;
+      item.alertTimer = Math.max(0, (item.alertTimer ?? 0) - 1);
+      const baseSpeed = Math.abs(item.vy ?? item.vx);
+      const speed = baseSpeed * ((item.alertTimer ?? 0) > 0 ? 1.55 : 1);
+      item.x += Math.sign(item.vx || 1) * speed;
+      item.y = (item.baseY ?? item.y) + Math.sin(item.motionPhase) * 2.2;
+    } else if (item.vx !== undefined) {
+      item.x += item.vx;
+    }
+
+    if (item.vx !== undefined && item.minX !== undefined && item.x < item.minX) {
+      item.x = item.minX;
+      item.vx = Math.abs(item.vx);
+    }
+    if (item.vx !== undefined && item.maxX !== undefined && item.x > item.maxX) {
+      item.x = item.maxX;
+      item.vx = -Math.abs(item.vx);
+    }
+  });
+
+  g.items.forEach((item) => {
+    if (item.type !== 'dynamite_barrel' || item.isBlownUp || item.fuseTime === undefined) return;
+    item.fuseTime -= 1;
+    item.pulseTime = (item.pulseTime ?? 0) + 0.28;
+    if (item.fuseTime > 0 && item.fuseTime % 12 === 0) sounds.playTick();
+    if (item.fuseTime <= 0) triggerTNTExplosion(g, item);
+  });
+
+  updateEffects(g);
+
+  g.items.forEach((item) => {
+    if (['alien_artifact', 'bag', 'skull'].includes(item.type) && !item.isCollected && !item.isBlownUp) {
+      if (!item.pulseTime) item.pulseTime = 0;
+      item.pulseTime += 0.04;
+      if (item.type === 'alien_artifact') item.value = Math.floor(1200 + Math.sin(item.pulseTime) * 350);
+    }
+  });
+
+  if (g.hookState === 'swinging') {
+    g.minerState = 'idle';
+
+    const energyBonus = 1 + upgrades.energyDrink * UPGRADE_BALANCE.energyDrink.effectPerLevel;
+    const currentSwingSpeed = g.swingSpeed * energyBonus;
+
+    g.hookAngle += g.swingDir * currentSwingSpeed;
+
+    if (g.hookAngle > Math.PI * 0.42) {
+      g.hookAngle = Math.PI * 0.42;
+      g.swingDir = -1;
+    } else if (g.hookAngle < -Math.PI * 0.42) {
+      g.hookAngle = -Math.PI * 0.42;
+      g.swingDir = 1;
+    }
+
+    g.hookX = g.minerX + Math.sin(g.hookAngle) * g.hookLength;
+    g.hookY = g.minerY + Math.cos(g.hookAngle) * g.hookLength;
+
+  } else if (g.hookState === 'shooting') {
+    const launchSpeed = 5.5 * (1 + upgrades.energyDrink * UPGRADE_BALANCE.energyDrink.effectPerLevel);
+
+    g.hookLength += launchSpeed;
+    g.hookX = g.minerX + Math.sin(g.hookAngle) * g.hookLength;
+    g.hookY = g.minerY + Math.cos(g.hookAngle) * g.hookLength;
+
+    if (g.hookLength >= g.maxHookLength || g.hookX < 10 || g.hookX > g.width - 10 || g.hookY > g.height - 20) {
+      g.hookState = 'reeling';
+      g.minerState = 'reeling_empty';
+    }
+
+    for (let i = 0; i < g.items.length; i++) {
+      const item = g.items[i];
+      if (item.isCollected || item.isBlownUp || item.fuseTime !== undefined) continue;
+
+      const dx = item.x - g.hookX;
+      const dy = item.y - g.hookY;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+
+      if (dist < (item.radius + 12)) {
+        sounds.playClank();
+
+        if (item.type === 'dynamite_barrel') {
+          item.fuseTime = 42;
+          item.pulseTime = 0;
+          sounds.playTick();
+          g.effects.push({
+            id: Math.random().toString(),
+            x: item.x,
+            y: item.y - item.radius - 12,
+            type: 'score',
+            color: '#ffca62',
+            life: 1,
+            maxLife: 40,
+            vx: 0,
+            vy: -0.35,
+            text: 'ФИТИЛЬ!',
+            fontSize: 13,
+          });
+          g.hookState = 'reeling';
+          g.minerState = 'crying';
+          g.minerAnimTimer = 40;
+          break;
+        }
+
+        g.attachedItem = item;
+        item.isCollected = true;
+        g.hookState = 'reeling';
+
+        if (item.weight > 4.5) {
+          g.minerState = 'reeling_heavy';
+        } else {
+          g.minerState = 'reeling_light';
+        }
+
+        const sparkColor = item.type.includes('gold') ? '#f59e0b' : (item.type === 'diamond' ? '#22d3ee' : '#78716c');
+        createSparks(g, g.hookX, g.hookY, sparkColor, 12);
+        break;
+      }
+    }
+
+  } else if (g.hookState === 'reeling') {
+    let reelSpeed = 6.0;
+
+    if (g.attachedItem) {
+      const baseItemSpeed = 8.0 / g.attachedItem.weight;
+
+      let strengthMultiplier = 1 + upgrades.strengthPotion * UPGRADE_BALANCE.strengthPotion.effectPerLevel;
+
+      if (g.tempStrengthPulls > 0) {
+        strengthMultiplier += 0.8;
+      }
+
+      reelSpeed = baseItemSpeed * strengthMultiplier;
+
+      if (MINERAL_BY_TYPE[g.attachedItem.type].category === 'metal' && upgrades.metalDetector > 0) {
+        reelSpeed *= 1 + UPGRADE_BALANCE.metalDetector.effectPerLevel;
+      }
+
+      reelSpeed = Math.max(0.75, reelSpeed);
+
+    } else {
+      reelSpeed = 6.0 * (1 + upgrades.energyDrink * UPGRADE_BALANCE.energyDrink.effectPerLevel);
+    }
+
+    if (g.dynamiteThrown) reelSpeed = 0;
+    g.hookLength -= reelSpeed;
+
+    if (g.attachedItem && g.attachedItem.weight > 3 && Math.floor(g.hookLength) % 22 === 0) {
+      sounds.playTick();
+    }
+
+    if (g.hookLength <= g.minHookLength) {
+      g.hookLength = g.minHookLength;
+      g.hookState = 'swinging';
+
+      if (g.attachedItem) {
+        collectItem(g, g.attachedItem, upgrades, events);
+        g.attachedItem = null;
+      } else {
+        g.minerState = 'idle';
+      }
+    }
+
+    g.hookX = g.minerX + Math.sin(g.hookAngle) * g.hookLength;
+    g.hookY = g.minerY + Math.cos(g.hookAngle) * g.hookLength;
+  }
+
+  if (g.dynamiteThrown && g.dynamiteTarget) {
+    g.dynamiteProgress += 0.07;
+
+    const dynX = g.minerX + (g.hookX - g.minerX) * g.dynamiteProgress;
+    const dynY = g.minerY + (g.hookY - g.minerY) * g.dynamiteProgress;
+    g.effects.push({
+      id: Math.random().toString(),
+      x: dynX,
+      y: dynY,
+      type: 'smoke',
+      color: '#64748b',
+      life: 1.0,
+      maxLife: 20,
+      vx: (Math.random() - 0.5) * 0.6,
+      vy: -0.5,
+    });
+
+    if (g.dynamiteProgress >= 1.0) {
+      g.dynamiteThrown = false;
+      sounds.playExplosion();
+
+      g.dynamiteTarget.isBlownUp = true;
+      if (g.attachedItem?.id === g.dynamiteTarget.id) g.attachedItem = null;
+      g.dynamiteTarget = null;
+      g.hookState = 'reeling';
+      g.minerState = 'crying';
+      g.minerAnimTimer = 25;
+
+      g.screenShake = 6;
+
+      createExplosionParticles(g, g.hookX, g.hookY);
+
+      g.effects.push({
+        id: Math.random().toString(),
+        x: g.hookX,
+        y: g.hookY - 15,
+        type: 'score',
+        color: '#ef4444',
+        life: 1.0,
+        maxLife: 40,
+        vx: 0,
+        vy: -0.8,
+        text: 'ВЗОРВАНО!',
+        fontSize: 14
+      });
+    }
+  }
+}
+
+function triggerTNTExplosion(g: GameState, barrel: MineItem) {
+  barrel.isBlownUp = true;
+  sounds.playExplosion();
+
+  g.screenShake = 12;
+  createExplosionParticles(g, barrel.x, barrel.y);
+
+  const explosionRadius = 125;
+  g.items.forEach((item) => {
+    if (item.isCollected || item.isBlownUp) return;
+
+    const dx = item.x - barrel.x;
+    const dy = item.y - barrel.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+
+    if (dist < explosionRadius) {
+      if (item.type === 'dynamite_barrel') {
+        item.fuseTime = Math.min(item.fuseTime ?? 10, 10);
+      } else {
+        item.isBlownUp = true;
+      }
+      createSparks(g, item.x, item.y, '#78716c', 6);
+    }
+  });
+
+  g.effects.push({
+    id: Math.random().toString(),
+    x: barrel.x,
+    y: barrel.y - 20,
+    type: 'score',
+    color: '#f97316',
+    life: 1.0,
+    maxLife: 50,
+    vx: 0,
+    vy: -1.0,
+    text: 'БАБАХ!',
+    fontSize: 18
+  });
+}
+
+function collectItem(g: GameState, item: MineItem, upgrades: UpgradeState, events: PhysicsEvents) {
+  const definition = MINERAL_BY_TYPE[item.type];
+  let isValuable = definition.category !== 'obstacle';
+  const isTrash = definition.category === 'obstacle' && item.type !== 'dynamite_barrel';
+  let scoreEarned = item.value;
+  let mysteryMsg = '';
+
+  if (item.type === 'bag') {
+    sounds.playMystery();
+    let roll = Math.random();
+    const clover = upgrades.luckyClover;
+    if (roll >= 0.95 && clover > 0 && Math.random() < clover / 3) roll = Math.random() * 0.95;
+
+    if (roll < 0.35) {
+      const baseCash = 100 + Math.floor(Math.random() * 121);
+      scoreEarned = baseCash * (1 + clover * 0.12);
+      mysteryMsg = `Кошель с монетами · +$${Math.floor(scoreEarned)}`;
+      createSparks(g, g.minerX, g.minerY - 30, '#f6c85f', 18);
+    } else if (roll < 0.6) {
+      events.addDynamite();
+      scoreEarned = 40;
+      mysteryMsg = 'Припас артели · +1 динамит';
+      createSparks(g, g.minerX, g.minerY - 30, '#ef4444', 15);
+    } else if (roll < 0.8) {
+      g.tempStrengthPulls = 2;
+      scoreEarned = 80;
+      mysteryMsg = 'Усиленная тяга · следующие 2 подъёма';
+      createSparks(g, g.minerX, g.minerY - 30, '#eab308', 20);
+    } else if (roll < 0.95) {
+      events.changeTime(8);
+      scoreEarned = 70;
+      mysteryMsg = 'Запасной хронометр · +8 секунд';
+      createSparks(g, g.minerX, g.minerY - 30, '#a855f7', 15);
+    } else {
+      scoreEarned = 0;
+      isValuable = false;
+      mysteryMsg = 'Старая пыль… котомка оказалась пустой';
+      createSparks(g, g.minerX, g.minerY - 30, '#8b7d95', 8);
+    }
+    events.showMysteryAlert(mysteryMsg, 3000);
+  } else if (item.type === 'bone') {
+    sounds.playStone();
+    const coinChance = 0.12 + upgrades.luckyClover * 0.02;
+    if (Math.random() < coinChance) {
+      scoreEarned = 110;
+      events.showMysteryAlert('Между костями · старая монета +$110', 2600);
+      createSparks(g, g.minerX, g.minerY - 18, '#e9bd63', 12);
+    }
+  } else if (item.type === 'skull') {
+    sounds.playStone();
+    events.changeTime(-3);
+    const relicChance = 0.16 + upgrades.luckyClover * 0.02;
+    if (Math.random() < relicChance) scoreEarned = 210;
+    events.showMysteryAlert(scoreEarned > item.value ? 'Проклятие −3с · монета в глазнице +$210' : 'Проклятый череп · −3 секунды', 2800);
+    createSparks(g, g.minerX, g.minerY - 20, '#d96355', 16);
+  } else if (item.type === 'pig') {
+    sounds.playGold();
+    mysteryMsg = item.variant === 'gem'
+      ? `Поймана свинка с самоцветом · +$${item.value}`
+      : `Поймана шахтная свинка · +$${item.value}`;
+    events.showMysteryAlert(mysteryMsg, 2400);
+    createSparks(g, g.minerX, g.minerY - 18, item.variant === 'gem' ? '#78dff2' : '#f2a2ad', 16);
+  } else {
+    if (definition.category === 'gem') {
+      sounds.playDiamond();
+    } else if (definition.category !== 'obstacle') {
+      sounds.playGold();
+    } else {
+      sounds.playStone();
+    }
+  }
+
+  let multiplier = 1.0;
+  if (isValuable) {
+    g.valuableStreak += 1;
+    g.currentCombo = Math.min(5, g.valuableStreak);
+    g.maxComboThisLevel = Math.max(g.maxComboThisLevel, g.currentCombo);
+    multiplier = COMBO_MULTIPLIERS[g.currentCombo];
+    events.setCombo(g.currentCombo);
+  } else if (isTrash) {
+    g.valuableStreak = 0;
+    g.currentCombo = 1;
+    events.setCombo(1);
+    g.effects.push({
+      id: Math.random().toString(),
+      x: g.minerX,
+      y: g.minerY - 40,
+      type: 'score',
+      color: '#94a3b8',
+      life: 1.0,
+      maxLife: 45,
+      vx: 0,
+      vy: -0.6,
+      text: item.type === 'skull' ? 'ПРОКЛЯТИЕ · СЕРИЯ СБРОШЕНА' : 'Серия сброшена',
+      fontSize: 12
+    });
+  }
+
+  const finalVal = Math.floor(scoreEarned * multiplier);
+  g.moneyEarnedThisLevel += finalVal;
+  g.itemsCollected += 1;
+  const rare = ['rare', 'epic', 'legendary'].includes(definition.rarity) || (item.type === 'pig' && item.variant === 'gem');
+  if (rare) g.rareCollected += 1;
+  events.setScore(g.moneyEarnedThisLevel);
+  events.onCollection({ type: item.type, value: finalVal, rare, combo: g.currentCombo });
+
+  let floatingText = finalVal > 0 ? `+$${finalVal}` : 'ПУСТО';
+  let textColor = '#4ade80';
+
+  if (multiplier > 1.0) {
+    floatingText += ` (КОМБО x${g.currentCombo}!)`;
+    textColor = g.currentCombo === 5 ? '#f97316' : '#eab308';
+  }
+
+  g.effects.push({
+    id: Math.random().toString(),
+    x: g.minerX,
+    y: g.minerY - 30,
+    type: 'score',
+    color: textColor,
+    life: 1.0,
+    maxLife: 50,
+    vx: (Math.random() - 0.5) * 0.4,
+    vy: -1.2,
+    text: floatingText,
+    fontSize: multiplier > 1.0 ? 15 : 13
+  });
+
+  const sparkColor = definition.category === 'gem' ? definition.accent : item.type === 'pig' ? '#f2a2ad' : '#fbbf24';
+  createSparks(g, g.minerX, g.minerY - 10, sparkColor, 15);
+
+  if (g.tempStrengthPulls > 0 && item.type !== 'bag') g.tempStrengthPulls -= 1;
+
+  if (isTrash) {
+    g.minerState = 'crying';
+    g.minerAnimTimer = 35;
+  } else {
+    g.minerState = 'cheering';
+    g.minerAnimTimer = 35;
+  }
+}
